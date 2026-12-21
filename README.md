@@ -1,0 +1,2 @@
+# XCM_ExcelSeqEditor
+XCM项目的Excel可视化编辑器配合Teststand使用
