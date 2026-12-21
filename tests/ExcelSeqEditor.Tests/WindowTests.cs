@@ -1,0 +1,285 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ExcelSeqEditor.Core;
+using Xunit;
+
+namespace ExcelSeqEditor.Tests;
+
+public class WindowTests
+{
+    static IEnumerable<T> Children<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T item) yield return item;
+            foreach (var next in Children<T>(child)) yield return next;
+        }
+    }
+
+    [Fact]
+    public void LoadRealWindowAndToggleSheets()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var app = new App();
+                app.InitializeComponent();
+                var local = Path.Combine(AppContext.BaseDirectory, "TestConfig", Guid.NewGuid().ToString("N"), "Methods.json");
+                var store = new MethodStore(local);
+                var window = new MainWindow(store);
+                window.LoadFile(Path.Combine(AppContext.BaseDirectory, "Sample.xlsx"));
+                var root = (Grid)window.Content;
+                root.Measure(new Size(1440, 840));
+                root.Arrange(new Rect(0, 0, 1440, 840));
+                root.UpdateLayout();
+                var projects = (ListBox)window.FindName("Projects");
+                var grid = (DataGrid)window.FindName("Steps");
+                var palette = (ListBox)window.FindName("Palette");
+                var filter = (TextBox)window.FindName("FilterMethods");
+                Assert.Equal(26, palette.Items.Count);
+                filter.Text = "canread";
+                root.UpdateLayout();
+                Assert.Single(palette.Items.Cast<object>());
+                var item = Children<TextBlock>(palette).First(t => t.Text == "CANReadSig");
+                Assert.IsType<ListBoxItem>(ItemsControl.ContainerFromElement(palette, item));
+                filter.Clear();
+                var tabs = (TabControl)window.FindName("Settings");
+                var all = projects.Items.Cast<Project>().ToList();
+                Assert.Equal(20, all.Count);
+                Assert.Equal(47, grid.Items.Count);
+                grid.SelectedIndex = 4;
+                root.UpdateLayout();
+                var bmp = new RenderTargetBitmap(1440, 840, 96, 96, PixelFormats.Pbgra32);
+                bmp.Render(root);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(bmp));
+                using (var file = File.Create(Path.Combine(AppContext.BaseDirectory, "window.png"))) png.Save(file);
+                var before = all.SelectMany(x => x.Steps).Select(x => x.Cells[3]).ToArray();
+                projects.SelectedIndex = 0;
+                projects.SelectedItems.Add(all[1]);
+                void Click(string text)
+                {
+                    var button = Children<Button>(root).First(b => b.Content as string == text);
+                    Assert.True(button.IsEnabled);
+                    if (button.Command != null) button.Command.Execute(null);
+                    else button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+                Click("启用所选");
+                Assert.True(all[0].Enabled && all[1].Enabled);
+                Assert.Equal(3, all.Count(x => x.Enabled));
+                var temp = Path.Combine(Path.GetTempPath(), "Worksheet-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(temp);
+                try
+                {
+                    var sample = SequenceBook.Open(Path.Combine(AppContext.BaseDirectory, "Sample.xlsx"));
+                    var modified = new Plan { Projects = all };
+                    var target = Path.Combine(temp, "Batch.xlsx");
+                    sample.Save(modified, target, false);
+                    var saved = SequenceBook.Open(target).Plan;
+                    Assert.Equal(all.Select(p => p.Enabled), saved.Projects.Select(p => p.Enabled));
+                    var orig = sample.Plan.Projects.SelectMany(p => p.Steps).ToArray();
+                    var actual = saved.Projects.SelectMany(p => p.Steps).ToArray();
+                    Assert.Equal(orig.Length, actual.Length);
+                    foreach (var (a, b) in orig.Zip(actual)) Assert.Equal(a.Cells, b.Cells);
+                }
+                finally { Directory.Delete(temp, true); }
+                Click("禁用所选");
+                Assert.Equal(1, all.Count(x => x.Enabled));
+                Assert.Equal(before, all.SelectMany(x => x.Steps).Select(x => x.Cells[3]));
+                projects.SelectedItems.Clear();
+                projects.SelectedItem = all.Last();
+                root.UpdateLayout();
+                var firstRow = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(0);
+                var top = firstRow.TranslatePoint(new Point(120, 4), grid);
+                Assert.Equal(0, window.InsertionAt(top).index);
+                var bottom = firstRow.TranslatePoint(new Point(120, firstRow.ActualHeight - 3), grid);
+                Assert.Equal(1, window.InsertionAt(bottom).index);
+                var measured = all.Last().Steps[10];
+                window.InsertMethod("CANReadSig", window.InsertionAt(bottom).index);
+                var inserted = (Step)grid.SelectedItem;
+                Assert.Equal(1, grid.SelectedIndex);
+                Assert.Equal("CANReadSig", inserted.Method);
+                Assert.Equal(MethodCatalog.Default.ByName["CANReadSig"].Example(), inserted.Input);
+                Assert.Equal("=N13-0.5", measured.Cells[11]);
+                tabs.SelectedIndex = 1;
+                root.UpdateLayout();
+                var comparisons = Children<ComboBox>(tabs).First(c => c.SelectedValuePath == "Key");
+                Assert.Equal(16, comparisons.Items.Count);
+                comparisons.SelectedValue = "EQT";
+                Assert.Equal("EQT", inserted.Cells[10]);
+                tabs.SelectedIndex = 0;
+                root.UpdateLayout();
+                var visited = new HashSet<string>();
+                foreach (var p in all)
+                {
+                    projects.SelectedItems.Clear();
+                    projects.SelectedItem = p;
+                    foreach (var s in p.Steps.Where(x => visited.Add(x.Method)))
+                    {
+                        grid.SelectedItem = s;
+                        Assert.Same(s, grid.SelectedItem);
+                        root.UpdateLayout();
+                    }
+                }
+                Assert.Equal(27, visited.Count);
+                int previous = grid.Items.Count;
+                var panel = (DockPanel)window.FindName("StepPanel");
+                Assert.Equal(2, panel.Children.Count);
+                Assert.Same(grid, panel.Children[1]);
+                void Shortcut(Key key, ModifierKeys modifiers = ModifierKeys.None)
+                {
+                    var binding = grid.InputBindings.OfType<KeyBinding>().Single(b => b.Key == key && b.Modifiers == modifiers);
+                    Assert.True(binding.Command!.CanExecute(null));
+                    binding.Command.Execute(null);
+                }
+                Shortcut(Key.Insert);
+                Shortcut(Key.C, ModifierKeys.Control);
+                Assert.Equal(previous + 1, grid.Items.Count);
+                Shortcut(Key.V, ModifierKeys.Control);
+                Shortcut(Key.Up, ModifierKeys.Alt);
+                Assert.Equal(previous + 2, grid.Items.Count);
+                Assert.Equal("Wait", ((Step)grid.SelectedItem).Method);
+                var manager = new MethodManager(store, store.Load(), null);
+                var custom = MethodTests.Power();
+                manager.MergeDraft([custom]);
+                var form = (DockPanel)manager.Content;
+                form.Measure(new Size(1210, 670));
+                form.Arrange(new Rect(0, 0, 1210, 670));
+                form.UpdateLayout();
+                var definitions = (DataGrid)manager.FindName("Fields");
+                Assert.Equal(4, definitions.Items.Count);
+                Assert.Equal(custom.Example(), ((TextBox)manager.FindName("Preview")).Text);
+                var snapshot = new RenderTargetBitmap(1210, 670, 96, 96, PixelFormats.Pbgra32);
+                snapshot.Render(form);
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(snapshot));
+                using (var image = File.Create(Path.Combine(AppContext.BaseDirectory, "manager.png"))) encoder.Save(image);
+                Assert.Equal(26, store.Load().ByName.Count);
+                manager.SaveDraft();
+                var reloaded = new MethodStore(local).Load();
+                window.ApplyCatalog(reloaded);
+                Assert.Equal(27, palette.Items.Count);
+                window.InsertMethod(custom.Name, 0);
+                root.UpdateLayout();
+                var power = (Step)grid.SelectedItem;
+                Assert.Equal(custom.Example(), power.Input);
+                var inputs = (StackPanel)window.FindName("Parameters");
+                Children<TextBox>(inputs).First(t => t.Text == "13.5").Text = "14.1";
+                Assert.Contains("Voltage=14.1", power.Input);
+                Children<ComboBox>(inputs).First(t => t.Text == "True").SelectedItem = "False";
+                Assert.EndsWith("Output=False", power.Input);
+                window.InsertMethod("CANOpen", 1);
+                root.UpdateLayout();
+                var can = (Step)grid.SelectedItem;
+                Children<ComboBox>(inputs).First(t => t.Text == "CAN").SelectedItem = "CAN FD";
+                Assert.EndsWith("FDBaudRate=2000000", can.Input);
+                root.UpdateLayout();
+                Children<ComboBox>(inputs).First(t => t.Text == "CAN FD").SelectedItem = "CAN";
+                Assert.DoesNotContain("FDBaudRate", can.Input);
+                CheckStepMenu(window, projects, grid, root);
+            }
+            catch (Exception ex) { failure = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
+        Assert.Null(failure);
+    }
+
+    static void CheckStepMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)
+    {
+        string file = Path.Combine(AppContext.BaseDirectory, "Sample.xlsx");
+        window.LoadFile(file);
+        var menu = grid.ContextMenu.Items.OfType<MenuItem>().ToDictionary(i => (string)i.Header);
+        Assert.Equal(new[] { "删除", "复制", "粘贴", "上移", "下移" }, menu.Keys);
+        foreach (var item in menu.Values) Assert.NotNull(item.Command);
+        Assert.False(menu["粘贴"].IsEnabled);
+        var all = projects.Items.Cast<Project>().ToList();
+        projects.SelectedItem = all.Last();
+        grid.ScrollIntoView(grid.Items[10]);
+        root.UpdateLayout();
+        var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(10);
+        Children<DataGridCell>(row).First().RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right)
+        {
+            RoutedEvent = Mouse.PreviewMouseDownEvent
+        });
+        Assert.Equal(10, grid.SelectedIndex);
+        var source = (Step)grid.SelectedItem;
+        var snapshot = source.Cells.ToArray();
+        int count = grid.Items.Count;
+        menu["复制"].Command.Execute(null);
+        Assert.Equal(count, grid.Items.Count);
+        source.Cells[15] = "修改源步骤";
+        projects.SelectedItem = all.First();
+        grid.SelectedIndex = 0;
+        Assert.False(menu["上移"].IsEnabled);
+        Assert.True(menu["粘贴"].IsEnabled);
+        var first = grid.SelectedItem;
+        menu["粘贴"].Command.Execute(null);
+        var pasted = (Step)grid.SelectedItem;
+        Assert.Equal(1, grid.SelectedIndex);
+        Assert.Same(first, grid.Items[0]);
+        Assert.NotEqual(source.Id, pasted.Id);
+        Assert.Equal(0, pasted.SourceRow);
+        Assert.Equal(snapshot[15], pasted.Cells[15]);
+        Assert.Equal("=N3-0.5", pasted.Cells[11]);
+        Assert.Equal(source.Value(11), pasted.Value(11));
+        menu["上移"].Command.Execute(null);
+        Assert.Same(pasted, grid.Items[0]);
+        Assert.Equal("=N2-0.5", pasted.Cells[11]);
+        menu["下移"].Command.Execute(null);
+        Assert.Same(pasted, grid.Items[1]);
+        menu["粘贴"].Command.Execute(null);
+        var second = (Step)grid.SelectedItem;
+        Assert.NotEqual(pasted.Id, second.Id);
+        Assert.NotSame(pasted.Cells, second.Cells);
+        Assert.Equal("=N4-0.5", second.Cells[11]);
+        grid.SelectedIndex = grid.Items.Count - 1;
+        Assert.False(menu["下移"].IsEnabled);
+        root.UpdateLayout();
+        var temp = Directory.CreateTempSubdirectory("StepPaste-");
+        try
+        {
+            var target = Path.Combine(temp.FullName, "Paste.xlsx");
+            SequenceBook.Open(file).Save(new Plan { Projects = all }, target);
+            var saved = SequenceBook.Open(target).Plan.Projects[0].Steps;
+            Assert.Equal(pasted.Cells.Skip(1), saved[1].Cells.Skip(1));
+            Assert.Equal(second.Value(11), saved[2].Value(11));
+        }
+        finally { temp.Delete(true); }
+        window.LoadFile(file);
+        Assert.False(menu["粘贴"].IsEnabled);
+    }
+
+    [Fact]
+    public void PasteIntoEmptySheetAndConfirmDelete()
+    {
+        var source = new Project { Steps = [new Step()] };
+        var empty = new Project();
+        bool confirm = false;
+        StepListViewModel vm = null!;
+        vm = new StepListViewModel(_ => throw new InvalidOperationException(), _ => confirm,
+            (sheet, index) => vm.Select(sheet, index), _ => { });
+        vm.Select(source, 0);
+        vm.Copy.Execute(null);
+        vm.Select(empty, -1);
+        Assert.False(vm.Delete.CanExecute(null));
+        Assert.True(vm.Paste.CanExecute(null));
+        vm.Paste.Execute(null);
+        Assert.NotSame(source.Steps[0], Assert.Single(empty.Steps));
+        vm.Delete.Execute(null);
+        Assert.Single(empty.Steps);
+        confirm = true;
+        vm.Delete.Execute(null);
+        Assert.Empty(empty.Steps);
+        Assert.False(vm.Copy.CanExecute(null));
+        Assert.True(vm.Paste.CanExecute(null));
+    }
+}

@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+.nuget/
+.vs/
+Backup/
+outputs/
+publish/
+TestResults/
+~$*.xlsx
+**/Logs/

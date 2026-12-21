@@ -1,0 +1,527 @@
+[
+  {
+    "Name": "Wait",
+    "Category": "通用",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "时间",
+        "Type": "Int",
+        "Default": "100",
+        "Min": "0",
+        "Unit": "ms"
+      }
+    ]
+  },
+  {
+    "Name": "DOOFF",
+    "Category": "数字与模拟 I/O",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "通道",
+        "Type": "Enum",
+        "Default": "All",
+        "Options": "All,DO1,DO2,DO3,DO4"
+      }
+    ]
+  },
+  {
+    "Name": "DOWrite",
+    "Category": "数字与模拟 I/O",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "DO1",
+        "Options": "DO1,DO2,DO3,DO4"
+      },
+      {
+        "Key": "CH",
+        "Type": "IntArray",
+        "Default": "[1]"
+      },
+      {
+        "Key": "Val",
+        "Type": "BoolArray",
+        "Default": "[0]"
+      }
+    ]
+  },
+  {
+    "Name": "AOWrite",
+    "Category": "数字与模拟 I/O",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Addr",
+        "Type": "Int",
+        "Default": "00",
+        "Min": "0"
+      },
+      {
+        "Key": "Data",
+        "Type": "Double",
+        "Default": "0",
+        "Unit": "mV"
+      }
+    ]
+  },
+  {
+    "Name": "CANOpen",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "IoMode",
+        "Type": "Enum",
+        "Default": "CAN",
+        "Options": "CAN,CAN FD"
+      },
+      {
+        "Key": "BaudRate",
+        "Type": "Int",
+        "Default": "500000",
+        "Min": "1"
+      },
+      {
+        "Key": "FDBaudRate",
+        "Type": "Int",
+        "Default": "2000000",
+        "Min": "1",
+        "When": "IoMode=CAN FD"
+      }
+    ]
+  },
+  {
+    "Name": "CANClose",
+    "Category": "CAN",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "通道",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      }
+    ]
+  },
+  {
+    "Name": "CANReadSig",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "SigName",
+        "Type": "String",
+        "Default": ""
+      },
+      {
+        "Key": "TimeOut",
+        "Type": "Int",
+        "Default": "2000",
+        "Min": "0",
+        "Unit": "ms"
+      }
+    ]
+  },
+  {
+    "Name": "CANModifyWriteSig",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "SigName",
+        "Type": "String",
+        "Default": ""
+      },
+      {
+        "Key": "Val",
+        "Type": "Double",
+        "Default": "0"
+      }
+    ]
+  },
+  {
+    "Name": "CANModifySig",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "SigName",
+        "Type": "String",
+        "Default": ""
+      },
+      {
+        "Key": "Val",
+        "Type": "Double",
+        "Default": "0"
+      }
+    ]
+  },
+  {
+    "Name": "CANCycMsg",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "MsgType",
+        "Type": "Enum",
+        "Default": "CAN",
+        "Options": "CAN,CAN FD"
+      },
+      {
+        "Key": "ID",
+        "Type": "Hex",
+        "Default": ""
+      },
+      {
+        "Key": "Data",
+        "Type": "HexArray",
+        "Default": "[]"
+      },
+      {
+        "Key": "Cycle",
+        "Type": "Int",
+        "Default": "500",
+        "Min": "1",
+        "Unit": "ms"
+      }
+    ]
+  },
+  {
+    "Name": "CANDisCycMsg",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "ID",
+        "Type": "Hex",
+        "Default": ""
+      }
+    ]
+  },
+  {
+    "Name": "CANWriteFrame",
+    "Category": "CAN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN1",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "MsgType",
+        "Type": "Enum",
+        "Default": "CAN",
+        "Options": "CAN,CAN FD"
+      },
+      {
+        "Key": "ID",
+        "Type": "Hex",
+        "Default": ""
+      },
+      {
+        "Key": "Data",
+        "Type": "HexArray",
+        "Default": "[]"
+      }
+    ]
+  },
+  {
+    "Name": "UDSOpen",
+    "Category": "UDS",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN3",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "IoMode",
+        "Type": "Enum",
+        "Default": "CAN FD",
+        "Options": "CAN,CAN FD"
+      },
+      {
+        "Key": "TxID",
+        "Type": "Hex",
+        "Default": "712"
+      },
+      {
+        "Key": "RxID",
+        "Type": "Hex",
+        "Default": "612"
+      }
+    ]
+  },
+  {
+    "Name": "UDSClose",
+    "Category": "UDS",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "通道",
+        "Type": "Enum",
+        "Default": "CAN3",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      }
+    ]
+  },
+  {
+    "Name": "UDSWriteRead",
+    "Category": "UDS",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "CAN3",
+        "Options": "CAN1,CAN2,CAN3,CAN4,CAN5"
+      },
+      {
+        "Key": "Data",
+        "Type": "HexArray",
+        "Default": "[]"
+      },
+      {
+        "Key": "Delay",
+        "Type": "Int",
+        "Default": "0",
+        "Min": "0",
+        "Unit": "ms"
+      },
+      {
+        "Key": "BRS",
+        "Type": "Bool",
+        "Default": "True"
+      }
+    ]
+  },
+  {
+    "Name": "LINOpen",
+    "Category": "LIN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "LIN2",
+        "Options": "LIN1,LIN2"
+      },
+      {
+        "Key": "BaudRate",
+        "Type": "Int",
+        "Default": "19200",
+        "Min": "1"
+      }
+    ]
+  },
+  {
+    "Name": "LINClose",
+    "Category": "LIN",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "通道",
+        "Type": "Enum",
+        "Default": "LIN2",
+        "Options": "LIN1,LIN2"
+      }
+    ]
+  },
+  {
+    "Name": "LINWrite",
+    "Category": "LIN",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Module",
+        "Type": "Enum",
+        "Default": "LIN2",
+        "Options": "LIN1,LIN2"
+      },
+      {
+        "Key": "ID",
+        "Type": "Hex",
+        "Default": ""
+      },
+      {
+        "Key": "Data",
+        "Type": "HexArray",
+        "Default": "[]"
+      }
+    ]
+  },
+  {
+    "Name": "DMMRead",
+    "Category": "仪器",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Mode",
+        "Type": "Enum",
+        "Default": "DC Voltage",
+        "Options": "DC Voltage,DC Current"
+      }
+    ]
+  },
+  {
+    "Name": "FgenSet",
+    "Category": "仪器",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "CH",
+        "Type": "Int",
+        "Default": "0",
+        "Min": "0"
+      },
+      {
+        "Key": "Amp",
+        "Type": "Double",
+        "Default": "2.45"
+      },
+      {
+        "Key": "Freq",
+        "Type": "Double",
+        "Default": "100"
+      },
+      {
+        "Key": "Duty",
+        "Type": "Double",
+        "Default": "50"
+      },
+      {
+        "Key": "DCOffset",
+        "Type": "Double",
+        "Default": "1.225"
+      }
+    ]
+  },
+  {
+    "Name": "FgenDisable",
+    "Category": "仪器",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "CH",
+        "Type": "Int",
+        "Default": "0",
+        "Min": "0"
+      }
+    ]
+  },
+  {
+    "Name": "EddySet",
+    "Category": "仪器",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "CH",
+        "Type": "Int",
+        "Default": "0",
+        "Min": "0"
+      },
+      {
+        "Key": "Amp",
+        "Type": "Double",
+        "Default": "1800"
+      },
+      {
+        "Key": "CMV",
+        "Type": "Double",
+        "Default": "2500"
+      },
+      {
+        "Key": "Speed",
+        "Type": "Double",
+        "Default": "1000"
+      },
+      {
+        "Key": "PolePair",
+        "Type": "Int",
+        "Default": "4",
+        "Min": "1"
+      }
+    ]
+  },
+  {
+    "Name": "ScopeSetRead",
+    "Category": "仪器",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "CH",
+        "Type": "Int",
+        "Default": "1",
+        "Min": "0"
+      }
+    ]
+  },
+  {
+    "Name": "TempCheek",
+    "Category": "通用",
+    "Format": "KeyValue",
+    "Parameters": [
+      {
+        "Key": "Delta",
+        "Type": "Double",
+        "Default": "5"
+      }
+    ]
+  },
+  {
+    "Name": "MsgPopup",
+    "Category": "通用",
+    "Format": "Single",
+    "Parameters": [
+      {
+        "Key": "提示文本",
+        "Type": "String",
+        "Default": ""
+      }
+    ]
+  },
+  {
+    "Name": "NumTest",
+    "Category": "通用",
+    "Format": "None",
+    "Parameters": []
+  }
+]
