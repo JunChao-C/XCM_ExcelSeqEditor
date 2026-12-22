@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -34,6 +35,24 @@ public class WindowTests
                 var local = Path.Combine(AppContext.BaseDirectory, "TestConfig", Guid.NewGuid().ToString("N"), "Methods.json");
                 var store = new MethodStore(local);
                 var window = new MainWindow(store);
+                var bar = (StackPanel)window.FindName("QuickBar");
+                var shortcuts = bar.Children.OfType<ButtonBase>().ToArray();
+                var menuItems = ((Menu)window.FindName("TopMenu")).Items.OfType<MenuItem>()
+                    .SelectMany(group => group.Items.OfType<MenuItem>()).ToArray();
+                Assert.Equal(8, shortcuts.Length);
+                Assert.Equal(menuItems.Length, shortcuts.Length);
+                foreach (var (icon, menuItem) in shortcuts.Zip(menuItems))
+                {
+                    Assert.StartsWith(((string)menuItem.Header).TrimEnd('…'), (string)icon.ToolTip);
+                    Assert.Contains(menuItem.InputGestureText, (string)icon.ToolTip);
+                    Assert.Equal(menuItem.IsEnabled, icon.IsEnabled);
+                }
+                Assert.False(shortcuts[1].IsEnabled || shortcuts[2].IsEnabled || shortcuts[7].IsEnabled);
+                var preserve = Assert.IsType<ToggleButton>(shortcuts[3]);
+                preserve.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
+                Assert.True(menuItems[3].IsChecked);
+                menuItems[3].IsChecked = false;
+                Assert.False(preserve.IsChecked);
                 window.LoadFile(Path.Combine(AppContext.BaseDirectory, "Sample.xlsx"));
                 var root = (Grid)window.Content;
                 root.Measure(new Size(1440, 840));
@@ -51,11 +70,24 @@ public class WindowTests
                 Assert.IsType<ListBoxItem>(ItemsControl.ContainerFromElement(palette, item));
                 filter.Clear();
                 var tabs = (TabControl)window.FindName("Settings");
+                Assert.All(shortcuts, icon => Assert.True(icon.IsEnabled));
+                Assert.True(bar.ActualHeight <= 34);
+                shortcuts[7].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Assert.Same(window.FindName("ValidationTab"), tabs.SelectedItem);
+                tabs.SelectedIndex = 0;
+                root.UpdateLayout();
                 var all = projects.Items.Cast<Project>().ToList();
                 Assert.Equal(20, all.Count);
                 Assert.Equal(47, grid.Items.Count);
                 grid.SelectedIndex = 4;
                 root.UpdateLayout();
+                Assert.Equal(28, grid.RowHeight);
+                Assert.Equal(new[] { "#", "启用", "Method", "步骤名称", "校验", "参数", "比较", "测量项目", "限值", "备注" },
+                    grid.Columns.Select(c => (string)c.Header));
+                Assert.All(grid.Columns, c => Assert.Equal(Visibility.Visible, c.Visibility));
+                var selectedRow = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(4);
+                Assert.IsType<MethodIcon>(selectedRow.Tag);
+                Assert.Equal("ParameterDisplay", ((System.Windows.Data.Binding)((DataGridTextColumn)grid.Columns[5]).Binding).Path.Path);
                 var bmp = new RenderTargetBitmap(1440, 840, 96, 96, PixelFormats.Pbgra32);
                 bmp.Render(root);
                 var png = new PngBitmapEncoder();
@@ -184,6 +216,8 @@ public class WindowTests
                 Children<ComboBox>(inputs).First(t => t.Text == "CAN FD").SelectedItem = "CAN";
                 Assert.DoesNotContain("FDBaudRate", can.Input);
                 CheckStepMenu(window, projects, grid, root);
+                CheckWorksheetMenu(window, projects, grid, root);
+                CheckRelayControls(store);
             }
             catch (Exception ex) { failure = ex; }
         });
@@ -191,6 +225,114 @@ public class WindowTests
         thread.Start();
         Assert.True(thread.Join(TimeSpan.FromSeconds(30)));
         Assert.Null(failure);
+    }
+
+    [Fact]
+    public void MethodIconsDistinguishActionsAndSupportCustomMethods()
+    {
+        var read = MethodIcon.For("CANReadSig", "CAN");
+        var send = MethodIcon.For("CANWriteFrame", "CAN");
+        Assert.NotEqual(read.Path, send.Path);
+        Assert.NotEqual(read.Ink, send.Ink);
+        Assert.NotEmpty(MethodIcon.For("NewMethod", "自定义").Path);
+    }
+
+    static void CheckWorksheetMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)
+    {
+        var commands = projects.ContextMenu.Items.OfType<MenuItem>().ToDictionary(item => (string)item.Tag);
+        Assert.Equal(new[] { "new", "edit", "copy", "up", "down", "delete" }, commands.Keys);
+        var sheets = projects.Items.Cast<Project>().ToList();
+        projects.SelectedIndex = 0;
+        projects.SelectedItems.Add(sheets[1]);
+        void RightClick(int index)
+        {
+            projects.ScrollIntoView(sheets[index]);
+            root.UpdateLayout();
+            var item = (ListBoxItem)projects.ItemContainerGenerator.ContainerFromItem(sheets[index]);
+            Children<TextBlock>(item).First().RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right)
+            {
+                RoutedEvent = Mouse.PreviewMouseDownEvent
+            });
+            window.UpdateProjectMenu();
+        }
+        RightClick(1);
+        Assert.Equal(2, projects.SelectedItems.Count);
+        Assert.False(commands["edit"].IsEnabled);
+        Assert.True(commands["delete"].IsEnabled);
+        window.DeleteSelectedSheets(message =>
+        {
+            Assert.Contains(sheets[0].Sheet, message);
+            Assert.Contains(sheets[1].Sheet, message);
+            Assert.Contains($"{sheets[0].Steps.Count} 步", message);
+            return false;
+        });
+        Assert.Equal(20, projects.Items.Count);
+        RightClick(2);
+        Assert.Single(projects.SelectedItems.Cast<Project>());
+        Assert.Same(sheets[2], projects.SelectedItem);
+        projects.SelectedItems.Add(sheets[1]);
+        window.DeleteSelectedSheets(_ => true);
+        Assert.Equal(18, projects.Items.Count);
+        Assert.Same(sheets[3], projects.SelectedItem);
+        Assert.Same(sheets[3].Steps, grid.ItemsSource);
+        projects.SelectAll();
+        window.UpdateProjectMenu();
+        Assert.False(commands["delete"].IsEnabled);
+        window.DeleteSelectedSheets(_ => throw new InvalidOperationException("不能删除全部工作表"));
+        Assert.Equal(18, projects.Items.Count);
+    }
+
+    static void CheckRelayControls(MethodStore methods)
+    {
+        var store = new RelayStore(Path.Combine(Path.GetDirectoryName(methods.FileName)!, "RelayMap.json"));
+        var map = new RelayMap([RelayTests.Red, RelayTests.Green, RelayTests.Other]);
+        store.Save(map);
+        var manager = new RelayManager(store, map);
+        void Layout(Window win)
+        {
+            var content = (FrameworkElement)win.Content;
+            content.Measure(new Size(win.Width, win.Height));
+            content.Arrange(new Rect(0, 0, win.Width, win.Height));
+            content.UpdateLayout();
+        }
+        Layout(manager);
+        var pins = (DataGrid)manager.FindName("Pins");
+        Assert.Equal(3, pins.Items.Count);
+        ((TextBox)manager.FindName("Query")).Text = "绿色";
+        Assert.Single(pins.Items.Cast<RelayPin>());
+        var write = RelayWrite.Decode("Module=DO1|CH=[13 12]|Val=[0 1]")!;
+        var picker = new RelayPicker(map, write, ["DO1", "DO2"]);
+        Layout(picker);
+        var preview = (TextBlock)picker.FindName("Preview");
+        Assert.Contains(write.Encode(), preview.Text);
+        ((TextBox)picker.FindName("Query")).Text = "LED_G";
+        Layout(picker);
+        var signals = (ListView)picker.FindName("Signals");
+        Assert.Single(signals.Items.Cast<object>());
+        Children<ComboBox>(signals).First().SelectedItem = "1";
+        Assert.Contains("CH=[13 12]|Val=[1 1]", preview.Text);
+        ((ComboBox)picker.FindName("Cards")).SelectedValue = "DO2";
+        Layout(picker);
+        Assert.Contains("Module=DO2|CH=[]", preview.Text);
+        var check = Children<CheckBox>(signals).First();
+        check.IsChecked = true;
+        check.RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
+        Assert.Contains("Module=DO2|CH=[12]|Val=[0]", preview.Text);
+        var main = new MainWindow(methods);
+        main.LoadFile(Path.Combine(AppContext.BaseDirectory, "Sample.xlsx"));
+        Layout(main);
+        Assert.Equal(2, ((Menu)main.FindName("TopMenu")).Items.Count);
+        main.InsertMethod("DOWrite", 0);
+        var step = (Step)((DataGrid)main.FindName("Steps")).SelectedItem;
+        step.Cells[7] = write.Encode();
+        var steps = (DataGrid)main.FindName("Steps");
+        steps.SelectedIndex = 1;
+        steps.SelectedIndex = 0;
+        Layout(main);
+        var editor = (StackPanel)main.FindName("Parameters");
+        Assert.Contains(Children<TextBlock>(editor), b => b.Text.Contains("LED_G"));
+        Children<ComboBox>(editor).First().SelectedItem = "1";
+        Assert.Equal("Module=DO1|CH=[13 12]|Val=[1 1]", step.Input);
     }
 
     static void CheckStepMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)

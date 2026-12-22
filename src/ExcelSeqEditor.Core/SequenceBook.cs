@@ -22,6 +22,16 @@ public sealed class SequenceBook
     public string PathName { get; }
     public List<string> Notes { get; } = [];
     public static SequenceBook Open(string file) => new(Path.GetFullPath(file));
+    public bool HasSheet(string name) => entries.ContainsKey(name);
+
+    // Only sheets originally referenced from Main belong to the editable sequence.
+    public HashSet<string> RemovedSheets(Plan plan)
+    {
+        var removed = originals.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        removed.Remove("Main");
+        removed.ExceptWith(plan.Projects.Select(p => p.Sheet));
+        return removed;
+    }
 
     static XDocument Read(ZipArchive zip, string key)
     {
@@ -194,6 +204,63 @@ public sealed class SequenceBook
         return doc;
     }
 
+    void RemoveSheets(ZipArchive zip, XElement sheets, XDocument rel, XDocument types, HashSet<string> removed)
+    {
+        if (removed.Count == 0) return;
+        var workbook = sheets.Parent!;
+        var before = sheets.Elements(X + "sheet").ToList();
+        var retained = before.Where(s => !removed.Contains((string)s.Attribute("name")!)).ToList();
+        int visible = retained.FindIndex(s => s.Attribute("state") == null || (string?)s.Attribute("state") == "visible");
+        if (visible < 0) throw new InvalidDataException("工作簿需要至少一张可见工作表。");
+        int MapIndex(int old) => old >= 0 && old < before.Count ? retained.IndexOf(before[old]) : -1;
+        foreach (var view in workbook.Descendants(X + "workbookView"))
+            foreach (var key in new[] { "activeTab", "firstSheet" })
+                if (view.Attribute(key) is XAttribute attr)
+                {
+                    int index = MapIndex((int)attr);
+                    attr.SetValue(index < 0 ? visible : index);
+                }
+        foreach (var name in workbook.Descendants(X + "definedName").ToList())
+        {
+            if (name.Attribute("localSheetId") is not XAttribute id) continue;
+            int index = MapIndex((int)id);
+            if (index < 0) name.Remove();
+            else id.SetValue(index);
+        }
+        if (workbook.Element(X + "definedNames") is { HasElements: false } empty) empty.Remove();
+        foreach (var sheet in before.Where(s => removed.Contains((string)s.Attribute("name")!)))
+        {
+            var key = entries[(string)sheet.Attribute("name")!];
+            var id = (string)sheet.Attribute(R + "id")!;
+            rel.Root!.Elements().Single(e => (string?)e.Attribute("Id") == id).Remove();
+            types.Root!.Elements().Where(e => (string?)e.Attribute("PartName") == "/" + key).Remove();
+            zip.GetEntry(key)?.Delete();
+            int split = key.LastIndexOf('/') + 1;
+            zip.GetEntry(key[..split] + "_rels/" + key[split..] + ".rels")?.Delete();
+            sheet.Remove();
+        }
+    }
+
+    static void UpdateSheetTitles(ZipArchive zip, XElement sheets, string[] originalNames)
+    {
+        const string key = "docProps/app.xml";
+        var names = sheets.Elements(X + "sheet").Select(s => (string)s.Attribute("name")!).ToArray();
+        if (originalNames.SequenceEqual(names) || zip.GetEntry(key) == null) return;
+        var app = Read(zip, key);
+        var ns = app.Root!.Name.Namespace;
+        XNamespace vt = "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes";
+        var titles = app.Root.Element(ns + "TitlesOfParts")?.Element(vt + "vector");
+        var count = app.Root.Element(ns + "HeadingPairs")?.Descendants(vt + "i4").FirstOrDefault();
+        // Leave nonstandard title groups untouched (e.g. chart collections).
+        if (titles == null || count == null || (int)count != originalNames.Length ||
+            !titles.Elements().Take(originalNames.Length).Select(e => e.Value).SequenceEqual(originalNames)) return;
+        titles.Elements().Take(originalNames.Length).ToList().ForEach(e => e.Remove());
+        titles.AddFirst(names.Select(n => new XElement(vt + "lpstr", n)));
+        titles.SetAttributeValue("size", titles.Elements().Count());
+        count.SetValue(names.Length);
+        Write(zip, key, app);
+    }
+
     void Export(string temp, Plan plan, bool renumber)
     {
         File.WriteAllBytes(temp, bytes);
@@ -208,6 +275,8 @@ public sealed class SequenceBook
         types.Root!.Elements().Where(e => (string?)e.Attribute("PartName") == "/xl/calcChain.xml").Remove();
         Write(zip, entries["Main"], Render("Main", null, plan, renumber));
         int next = sheets.Elements().Max(e => (int)e.Attribute("sheetId")!);
+        var originalNames = sheets.Elements(X + "sheet").Select(s => (string)s.Attribute("name")!).ToArray();
+        RemoveSheets(zip, sheets, rel, types, RemovedSheets(plan));
         foreach (var p in plan.Projects)
         {
             var doc = Render(p.Template, p, plan, renumber);
@@ -229,6 +298,7 @@ public sealed class SequenceBook
             doc.Descendants(X + "sheetView").Attributes("tabSelected").Remove();
             Write(zip, key, doc);
         }
+        UpdateSheetTitles(zip, sheets, originalNames);
         Write(zip, Book, workbook);
         Write(zip, Relations, rel);
         Write(zip, Types, types);
@@ -250,29 +320,28 @@ public sealed class SequenceBook
                 }
         }
     }
-    public string Save(Plan plan, string file, bool renumber = true, MethodCatalog? catalog = null)
+    public void Save(Plan plan, string file, bool renumber = true, MethodCatalog? catalog = null)
     {
+        if (plan.Projects.Count == 0) throw new InvalidDataException("至少保留一张测试工作表。");
         var first = Validation.Check(plan, catalog).FirstOrDefault(i => i.Error);
         if (first != null) throw new InvalidDataException(first.Description);
         string target = Path.GetFullPath(file);
         string folder = Path.GetDirectoryName(target)!;
-        string backupDir = Path.Combine(folder, "Backup");
-        string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff") + "_" + Guid.NewGuid().ToString("N")[..6];
-        string backup = Path.Combine(backupDir, $"{Path.GetFileNameWithoutExtension(PathName)}_{stamp}.xlsx");
-        string temp = Path.Combine(folder, $".seq_{stamp}.xlsx");
-        Directory.CreateDirectory(backupDir);
-        File.WriteAllBytes(backup, bytes);
+        string temp = Path.Combine(folder, $".seq_{Guid.NewGuid():N}.xlsx");
         try
         {
             Export(temp, plan, renumber);
-            Verify(plan, Open(temp).Plan, renumber);
+            var reopened = Open(temp);
+            Verify(plan, reopened.Plan, renumber);
+            var expected = entries.Keys.Except(RemovedSheets(plan), StringComparer.OrdinalIgnoreCase)
+                .Concat(plan.Projects.Select(p => p.Sheet)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!expected.SetEquals(reopened.entries.Keys)) throw new InvalidDataException("回读工作表清单不匹配。");
             bool same = target.Equals(PathName, StringComparison.OrdinalIgnoreCase);
             if (same && (!File.Exists(target) || !File.ReadAllBytes(target).SequenceEqual(bytes)))
                 throw new IOException("原文件在编辑期间已变化，请另存为新文件。");
             if (File.Exists(target))
-                File.Replace(temp, target, same ? null : Path.Combine(backupDir, $"目标_{stamp}.xlsx"));
+                File.Replace(temp, target, null);
             else File.Move(temp, target);
-            return backup;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }

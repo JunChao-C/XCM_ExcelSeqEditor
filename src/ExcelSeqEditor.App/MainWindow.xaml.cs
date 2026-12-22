@@ -13,6 +13,8 @@ public partial class MainWindow : Window
 {
     SequenceBook? book;
     readonly MethodStore store;
+    readonly RelayStore relayStore;
+    RelayMap relays = new([]);
     MethodCatalog catalog = MethodCatalog.Default;
     Plan Plan => book!.Plan;
     Project? project;
@@ -32,6 +34,12 @@ public partial class MainWindow : Window
         StepPanel.DataContext = Steps.ContextMenu.DataContext = stepList;
         Steps.PreviewMouseRightButtonDown += SelectRightClickedRow;
         store = config;
+        relayStore = new RelayStore(Path.Combine(Path.GetDirectoryName(config.FileName)!, "RelayMap.json"));
+        try { relays = relayStore.Load(); }
+        catch (Exception ex)
+        {
+            Loaded += (_, _) => MessageBox.Show(this, "未加载继电器映射，将保留原始参数。\n" + ex.Message, "继电器配置");
+        }
         try { catalog = store.Load(); }
         catch (Exception ex)
         {
@@ -73,6 +81,8 @@ public partial class MainWindow : Window
         }
     }
     void OnClosing(object? sender, CancelEventArgs e) => e.Cancel = !MayLeave();
+    void ExitClick(object sender, RoutedEventArgs e) => Close();
+    string Recipe => $"{Path.GetFileName(Path.GetDirectoryName(book!.PathName))}  /  {Path.GetFileName(book.PathName)}";
     void Shortcut(object sender, KeyEventArgs e)
     {
         if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Control)) return;
@@ -97,12 +107,13 @@ public partial class MainWindow : Window
         if (!afterSave) stepList.ClearCopy();
         book = next;
         dirty = false;
-        FileActions.IsEnabled = true;
+        SaveMenu.IsEnabled = true;
         Welcome.Visibility = Visibility.Collapsed;
         Workspace.Visibility = Visibility.Visible;
         BuildPalette();
         BindProjects(next.Plan.Projects.FirstOrDefault(x => x.Enabled) ?? next.Plan.Projects.First());
-        FileLabel.Text = Path.GetFileName(file);
+        FileLabel.Text = Recipe;
+        Title = Recipe + "  —  ExcelSeqEditor";
         FileLabel.ToolTip = file;
         Status.Text = $"已加载 {Plan.Projects.Sum(p => p.Steps.Count)} 步    " + string.Join("    ", book.Notes);
     }
@@ -131,21 +142,23 @@ public partial class MainWindow : Window
         }
         string indices = Preserve.IsChecked == true ? "保留步骤原编号" : "将各表的步骤 Index 从 0 连续编号";
         var changes = issues.Where(i => i.Message.StartsWith("导出时")).Select(i => i.Description);
-        var text = $"{target}\n\n{indices}。保存前会备份原文件。\n有 {issues.Count} 条提醒，可在下方校验面板查看。\n" +
+        var deleted = book.RemovedSheets(Plan);
+        var removal = deleted.Count == 0 ? "" : $"目标文件将移除 {deleted.Count} 张工作表：{string.Join("、", deleted)}。\n";
+        var text = $"{target}\n\n{removal}{indices}。保存不会生成备份。\n有 {issues.Count} 条提醒，可在下方校验面板查看。\n" +
             string.Join("\n", changes) + "\n确认保存？";
         if (MessageBox.Show(this, text, "保存测试序列", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK) return;
         var name = project?.Sheet;
         int index = Steps.SelectedIndex;
-        string backup = book.Save(Plan, target, Preserve.IsChecked != true, catalog);
+        book.Save(Plan, target, Preserve.IsChecked != true, catalog);
         LoadFile(target, true);
         BindProjects(Plan.Projects.FirstOrDefault(p => p.Sheet == name) ?? Plan.Projects[0], index);
-        Status.Text = "保存成功    " + target + "    备份    " + backup;
+        Status.Text = "保存成功    " + target;
         Status.ToolTip = Status.Text;
     }
     void Changed()
     {
         dirty = true;
-        FileLabel.Text = Path.GetFileName(book!.PathName) + "   • 未保存";
+        FileLabel.Text = Recipe + "   • 未保存";
         Status.Text = "修改尚未保存    Ctrl+S 保存    Ctrl+Shift+S 另存为";
         debounce.Stop(); debounce.Start();
     }
@@ -153,7 +166,7 @@ public partial class MainWindow : Window
     {
         debounce.Stop();
         if (book == null) return [];
-        var issues = Core.Validation.Check(Plan, catalog);
+        var issues = Core.Validation.Check(Plan, catalog, relays);
         binding = true;
         Steps.Items.Refresh();
         binding = false;
@@ -163,6 +176,11 @@ public partial class MainWindow : Window
         IssueTitle.Text = $"校验  ·  {errors} 错误 / {issues.Count - errors} 提醒";
         UpdateLimitPreview();
         return issues;
+    }
+    void SetMethodIcon(object sender, DataGridRowEventArgs e)
+    {
+        if (e.Row.Item is Step item)
+            e.Row.Tag = MethodIcon.For(item.Method, catalog.ByName.GetValueOrDefault(item.Method)?.Category);
     }
     void ValidateClick(object sender, RoutedEventArgs e)
     {
@@ -185,7 +203,7 @@ public partial class MainWindow : Window
     void UpdateSheetTitle()
     {
         ProjectCount.Text = $"工作表   {Plan.Projects.Count(p => p.Enabled)} / {Plan.Projects.Count} 启用";
-        SelectedCount.Text = $"已选 {Projects.SelectedItems.Count} 项   Ctrl / Shift 多选";
+        SelectedCount.Text = $"已选 {Projects.SelectedItems.Count} 项   Ctrl / Shift 多选 · 右键操作";
         SheetTitle.Text = project == null ? "" : $"{project.Sheet}    /    {project.Steps.Count} 步";
     }
     void BindProjects(Project current, int index = 0)
@@ -267,10 +285,67 @@ public partial class MainWindow : Window
         Steps.SelectedItem = row?.Item;
     }
 
+    void SelectRightClickedProject(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not DependencyObject source ||
+            ItemsControl.ContainerFromElement(Projects, source) is not ListBoxItem row)
+        {
+            Projects.UnselectAll();
+            return;
+        }
+        if (!row.IsSelected) Projects.SelectedItem = row.DataContext;
+        // Do not let ListBox collapse an existing multi-selection on right click.
+        e.Handled = true;
+    }
+
+    void PrepareProjectMenu(object sender, ContextMenuEventArgs e) => UpdateProjectMenu();
+    internal void UpdateProjectMenu()
+    {
+        int count = Projects.SelectedItems.Count;
+        foreach (var item in Projects.ContextMenu.Items.OfType<MenuItem>())
+        {
+            item.IsEnabled = item.Tag switch
+            {
+                "new" => project != null,
+                "delete" => count > 0 && count < Projects.Items.Count,
+                "up" => count == 1 && Projects.SelectedIndex > 0,
+                "down" => count == 1 && Projects.SelectedIndex < Projects.Items.Count - 1,
+                _ => count == 1
+            };
+            if (item.Tag is "delete")
+                item.Header = count > 1 ? $"删除所选工作表（{count}）" : "删除工作表";
+        }
+    }
+
+    internal void DeleteSelectedSheets(Func<string, bool> confirm)
+    {
+        if (book == null) return;
+        var selected = Projects.SelectedItems.Cast<Project>().ToHashSet();
+        var items = Plan.Projects;
+        if (selected.Count == 0 || selected.Count >= items.Count) return;
+        int index = items.FindIndex(selected.Contains);
+        var details = items.Where(selected.Contains).Select(p => $"{p.Sheet}   ·   {p.Steps.Count} 步");
+        string text = $"确认删除以下 {selected.Count} 张工作表（共 {selected.Sum(p => p.Steps.Count)} 步）？\n\n" +
+            string.Join("\n", details) + "\n\n保存后将同时移除 Main 中的记录和实际工作表，不会自动备份。";
+        if (!confirm(text)) return;
+        items.RemoveAll(selected.Contains);
+        Changed();
+        BuildPalette();
+        BindProjects(items[Math.Min(index, items.Count - 1)]);
+        Status.Text = $"已移除 {selected.Count} 张工作表，尚未保存。";
+    }
+
     void ProjectAction(object sender, RoutedEventArgs e)
     {
         if (project == null) return;
-        var action = (string)((Button)sender).Tag;
+        var action = (string)((MenuItem)sender).Tag;
+        if (action == "delete")
+        {
+            DeleteSelectedSheets(text => MessageBox.Show(this, text, "删除工作表", MessageBoxButton.OKCancel,
+                MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK);
+            return;
+        }
+        if (action != "new" && Projects.SelectedItems.Count != 1) return;
         var items = Plan.Projects;
         int i = items.IndexOf(project);
         if (action is "up" or "down")
@@ -311,10 +386,10 @@ public partial class MainWindow : Window
             string title = sheet.Text.Trim();
             if (name.Text.Trim() == "" || title.Length is 0 or > 31 || title.IndexOfAny("[]:*?/\\".ToCharArray()) >= 0 ||
                 title.StartsWith('\'') || title.EndsWith('\'') ||
-                !editing && (title.Equals("Main", StringComparison.OrdinalIgnoreCase) ||
+                !editing && (book!.HasSheet(title) ||
                 items.Any(p => p.Sheet.Equals(title, StringComparison.OrdinalIgnoreCase))))
             {
-                MessageBox.Show(win, "请填写项目名称及有效且唯一的工作表名称（最多 31 个字符）。"); return;
+                MessageBox.Show(win, "请填写项目名称及有效且唯一的工作表名称（最多 31 个字符）。删除原工作表后需保存才能复用其名称。"); return;
             }
             item.Main[1] = name.Text.Trim(); item.Main[2] = title; item.Main[4] = comment.Text;
             if (!editing)

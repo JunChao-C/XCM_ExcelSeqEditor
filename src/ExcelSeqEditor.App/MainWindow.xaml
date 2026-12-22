@@ -5,26 +5,129 @@
   <Style x:Key="Section" TargetType="TextBlock"><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
   <Style x:Key="Card" TargetType="Border"><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#BCCBD6"/><Setter Property="BorderThickness" Value="1"/></Style>
   <Style TargetType="TabItem"><Setter Property="Padding" Value="12,5"/></Style>
+  <Style x:Key="QuickAction" TargetType="ButtonBase">
+   <Setter Property="Width" Value="34"/>
+   <Setter Property="Height" Value="30"/>
+   <Setter Property="Margin" Value="1,0"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="BorderBrush" Value="Transparent"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="ToolTipService.InitialShowDelay" Value="300"/>
+   <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+   <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ButtonBase">
+      <Border x:Name="Surface" CornerRadius="4" Background="{TemplateBinding Background}"
+              BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+       <Viewbox Width="21" Height="21">
+        <Canvas Width="24" Height="24"><ContentPresenter/></Canvas>
+       </Viewbox>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Surface" Property="Background" Value="#DFEBF3"/>
+        <Setter TargetName="Surface" Property="BorderBrush" Value="#A3BFCE"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True">
+        <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="Surface" Property="Background" Value="#C3DBE7"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Surface" Property="Opacity" Value=".33"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Grid Background="#EFF3F6">
-  <Grid.RowDefinitions><RowDefinition Height="57"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Border Background="#132F42" Padding="16,0">
-   <DockPanel VerticalAlignment="Center">
-    <Border Background="#0A897B" CornerRadius="5" Margin="0,0,10,0" Width="33" Height="33"><TextBlock Text="≡" Foreground="White" FontSize="23" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-    <TextBlock Text="测试序列编辑器" FontSize="17" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center"/>
-    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-     <Button Content="Method 管理" Click="ManageMethods" ToolTip="编辑定义，导入、导出 Excel 或 JSON"/>
-     <Button Content="打开 Excel" Click="OpenClick" ToolTip="Ctrl+O"/>
-     <StackPanel x:Name="FileActions" Orientation="Horizontal" IsEnabled="False">
-      <CheckBox x:Name="Preserve" Content="保留原 Index" Foreground="White" Margin="12,0,16,0" ToolTip="不勾选时，按工作表内顺序从 0 重新编号"/>
-      <Button Content="校验" Click="ValidateClick"/>
-      <Button Content="另存为" Click="SaveAsClick" ToolTip="Ctrl+Shift+S"/>
-      <Button Content="保存" Style="{StaticResource Primary}" Click="SaveClick" ToolTip="Ctrl+S"/>
-     </StackPanel>
-    </StackPanel>
-    <TextBlock x:Name="FileLabel" Foreground="#BDCFDC" Margin="20,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel>
+  <Border Background="White" BorderBrush="#D8E2E9" BorderThickness="0,0,0,1" Padding="6,2">
+   <DockPanel>
+    <Menu x:Name="TopMenu" DockPanel.Dock="Left" Background="Transparent" VerticalAlignment="Center">
+     <MenuItem Header="文件(_F)" Padding="12,5">
+      <MenuItem Header="打开 Excel…" Click="OpenClick" InputGestureText="Ctrl+O"/>
+      <MenuItem Header="保存" Click="SaveClick" InputGestureText="Ctrl+S" IsEnabled="False" x:Name="SaveMenu"/>
+      <MenuItem Header="另存为…" Click="SaveAsClick" InputGestureText="Ctrl+Shift+S" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}"/>
+      <Separator/>
+      <MenuItem Header="保留原 Index" IsCheckable="True" x:Name="Preserve" ToolTip="不勾选时，按工作表内顺序从 0 重新编号"/>
+      <Separator/>
+      <MenuItem Header="退出" Click="ExitClick"/>
+     </MenuItem>
+     <MenuItem Header="工具(_T)" Padding="12,5">
+      <MenuItem Header="Method 管理…" Click="ManageMethods"/>
+      <MenuItem Header="继电器工站管理…" Click="ManageRelays"/>
+      <Separator/>
+      <MenuItem Header="序列校验" Click="ValidateClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}"/>
+     </MenuItem>
+    </Menu>
+    <TextBlock x:Name="FileLabel" Foreground="#446378" Margin="18,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
    </DockPanel>
   </Border>
+  <Border Background="#F8FAFC" BorderBrush="#BCCBD6" BorderThickness="0,0,0,1" Padding="7,2">
+   <StackPanel x:Name="QuickBar" Orientation="Horizontal" AutomationProperties.Name="快捷工具栏" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle">
+    <StackPanel.Resources>
+     <Style TargetType="Button" BasedOn="{StaticResource QuickAction}"/>
+     <Style TargetType="ToggleButton" BasedOn="{StaticResource QuickAction}">
+      <Style.Triggers>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter Property="Background" Value="#C8EEE8"/>
+        <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+       </Trigger>
+      </Style.Triggers>
+     </Style>
+     <Style TargetType="Path">
+      <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"/>
+      <Setter Property="StrokeThickness" Value="1.9"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+     </Style>
+     <Style TargetType="Separator">
+      <Setter Property="Width" Value="1"/>
+      <Setter Property="Height" Value="20"/>
+      <Setter Property="Margin" Value="6,0"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator"><Border Background="#C4D2DC"/></ControlTemplate></Setter.Value></Setter>
+     </Style>
+    </StackPanel.Resources>
+    <Button ToolTip="打开 Excel  (Ctrl+O)" Click="OpenClick" Foreground="#A5660F">
+     <Path Fill="#FFE6AA" Data="M2 19V5Q2 4 3 4H9L11 6H19Q20 6 20 7V10 M2 19L5 10H22L19 20H3Z"/>
+    </Button>
+    <Button ToolTip="保存  (Ctrl+S)" Click="SaveClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}" Foreground="#2269A1">
+     <Path Fill="#DCEEFF" Data="M4 3H17L21 7V20Q21 21 20 21H4Q3 21 3 20V4Z M7 3V9H16V3 M7 21V14H17V21"/>
+    </Button>
+    <Button ToolTip="另存为  (Ctrl+Shift+S)" Click="SaveAsClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}" Foreground="#2269A1">
+     <Path Data="M8 20H3V3H16L20 7V9 M7 3V9H15V3 M7 20V14H11 M12 18L19 11L22 14L15 21L11 22Z"/>
+    </Button>
+    <Separator/>
+    <ToggleButton ToolTip="保留原 Index（关闭时从 0 重新编号）" Foreground="#00796E"
+                  IsChecked="{Binding IsChecked, ElementName=Preserve, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+     <Path Data="M10 3L7 21 M17 3L14 21 M4 9H21 M3 15H20"/>
+    </ToggleButton>
+    <Separator/>
+    <Button ToolTip="退出" Click="ExitClick" Foreground="#AB493C">
+     <Path Data="M11 4H4Q3 4 3 5V19Q3 20 4 20H11 M9 12H22 M17 7L22 12L17 17"/>
+    </Button>
+    <Separator/>
+    <Button ToolTip="Method 管理" Click="ManageMethods" Foreground="#6850A0">
+     <Path Data="M7 7L2 12L7 17 M17 7L22 12L17 17 M14 4L10 20"/>
+    </Button>
+    <Button ToolTip="继电器工站管理" Click="ManageRelays" Foreground="#097B81">
+     <Path Data="M2 15H5 M19 15H22 M8 13L17 6 M8 15A2 2 0 1 1 4 15A2 2 0 1 1 8 15Z M20 15A2 2 0 1 1 16 15A2 2 0 1 1 20 15Z"/>
+    </Button>
+    <Separator/>
+    <Button ToolTip="序列校验" Click="ValidateClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}" Foreground="#167947">
+     <Path Data="M2 7L4.5 9.5L9 4.5 M12 7H22 M2 16L4.5 18.5L9 13.5 M12 16H22"/>
+    </Button>
+   </StackPanel>
+  </Border>
+  </StackPanel>
   <Grid Grid.Row="1" Margin="6" x:Name="Workspace" Visibility="Collapsed">
    <Grid.ColumnDefinitions><ColumnDefinition Width="224" MinWidth="185"/><ColumnDefinition Width="6"/><ColumnDefinition Width="*" MinWidth="495"/><ColumnDefinition Width="6"/><ColumnDefinition Width="258" MinWidth="212"/></Grid.ColumnDefinitions>
    <Border Style="{StaticResource Card}">
@@ -79,12 +182,20 @@
       </WrapPanel>
       <TextBlock x:Name="SelectedCount" Foreground="#5B7184" FontSize="12" Margin="10,6"/>
      </StackPanel>
-     <WrapPanel DockPanel.Dock="Bottom" Margin="7">
-      <Button Content="新建" Click="ProjectAction" Tag="new"/><Button Content="复制" Click="ProjectAction" Tag="copy"/>
-      <Button Content="↑" Click="ProjectAction" Tag="up" ToolTip="上移项目"/><Button Content="↓" Click="ProjectAction" Tag="down" ToolTip="下移项目"/>
-      <Button Content="编辑" Click="ProjectAction" Tag="edit" Margin="0"/>
-     </WrapPanel>
-     <ListBox x:Name="Projects" SelectionMode="Extended" SelectionChanged="ProjectSelected" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+     <ListBox x:Name="Projects" SelectionMode="Extended" SelectionChanged="ProjectSelected" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+              PreviewMouseRightButtonDown="SelectRightClickedProject" ContextMenuOpening="PrepareProjectMenu">
+      <ListBox.ContextMenu>
+       <ContextMenu>
+        <MenuItem Header="新建工作表" Click="ProjectAction" Tag="new"/>
+        <MenuItem Header="编辑工作表" Click="ProjectAction" Tag="edit"/>
+        <MenuItem Header="复制工作表" Click="ProjectAction" Tag="copy"/>
+        <Separator/>
+        <MenuItem Header="上移" Click="ProjectAction" Tag="up"/>
+        <MenuItem Header="下移" Click="ProjectAction" Tag="down"/>
+        <Separator/>
+        <MenuItem Header="删除工作表" Click="ProjectAction" Tag="delete" Foreground="#A83832"/>
+       </ContextMenu>
+      </ListBox.ContextMenu>
       <ListBox.ItemTemplate><DataTemplate>
        <Grid Margin="6,3" ToolTip="{Binding Detail}">
         <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -104,7 +215,7 @@
     <Border Style="{StaticResource Card}">
      <DockPanel x:Name="StepPanel">
       <Border DockPanel.Dock="Top" Background="#D3EAE8" Padding="10,7"><TextBlock x:Name="SheetTitle" Style="{StaticResource Section}" TextTrimming="CharacterEllipsis"/></Border>
-      <DataGrid x:Name="Steps" Background="White" HeadersVisibility="Column" BorderThickness="0" CanUserAddRows="False" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" HorizontalGridLinesBrush="#EBEFF4" GridLinesVisibility="Horizontal" RowHeight="28" AlternatingRowBackground="#F8FAFC" SelectionChanged="StepSelected" MouseDoubleClick="FocusEditor" FrozenColumnCount="2"
+      <DataGrid x:Name="Steps" Background="White" HeadersVisibility="Column" BorderThickness="0" CanUserAddRows="False" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" HorizontalGridLinesBrush="#EBEFF4" GridLinesVisibility="Horizontal" RowHeight="28" AlternatingRowBackground="#F8FAFC" SelectionChanged="StepSelected" MouseDoubleClick="FocusEditor" FrozenColumnCount="2" LoadingRow="SetMethodIcon"
                 AllowDrop="True" ColumnHeaderHeight="32" PreviewDragOver="MethodOver" PreviewDragLeave="MethodLeave" PreviewDrop="MethodDrop">
        <DataGrid.InputBindings>
         <KeyBinding Key="Insert" Command="{Binding Add}"/>
@@ -134,10 +245,34 @@
         <DataGridTemplateColumn Header="启用" Width="47"><DataGridTemplateColumn.CellTemplate><DataTemplate>
          <CheckBox IsChecked="{Binding Enabled,Mode=OneWay}" Click="StepCheck" HorizontalAlignment="Center"/>
         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-        <DataGridTextColumn Header="Method" Width="155" Binding="{Binding Method}"/>
+        <DataGridTemplateColumn Header="Method" Width="155">
+         <DataGridTemplateColumn.CellTemplate><DataTemplate>
+          <DockPanel ToolTip="{Binding Method}" VerticalAlignment="Center">
+           <Border DataContext="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGridRow}}"
+                   CornerRadius="4" Width="20" Height="20" Background="{Binding Fill}" Margin="0,0,6,0">
+            <Viewbox Width="16" Height="16"><Canvas Width="20" Height="20">
+             <Path Data="{Binding Path}" Stroke="{Binding Ink}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+            </Canvas></Viewbox>
+           </Border>
+           <TextBlock Text="{Binding Method}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                      Foreground="{Binding Tag.Ink, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
+           <DockPanel.Style>
+            <Style TargetType="DockPanel"><Style.Triggers>
+             <DataTrigger Binding="{Binding Method}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+            </Style.Triggers></Style>
+           </DockPanel.Style>
+          </DockPanel>
+         </DataTemplate></DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
         <DataGridTextColumn Header="步骤名称" Width="155" Binding="{Binding Name}"/>
         <DataGridTextColumn Header="校验" Width="55" Binding="{Binding Status}"/>
-        <DataGridTextColumn Header="参数" Width="245" Binding="{Binding Input}"/>
+        <DataGridTextColumn Header="参数" Width="265" Binding="{Binding ParameterDisplay}">
+         <DataGridTextColumn.CellStyle>
+          <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+           <Setter Property="ToolTip" Value="{Binding ParameterHint}"/>
+          </Style>
+         </DataGridTextColumn.CellStyle>
+        </DataGridTextColumn>
         <DataGridTextColumn Header="比较" Width="70" Binding="{Binding Cells[10]}"/>
         <DataGridTextColumn Header="测量项目" Width="130" Binding="{Binding Cells[9]}"/>
         <DataGridTextColumn Header="限值" Width="150" Binding="{Binding Limits}"/>

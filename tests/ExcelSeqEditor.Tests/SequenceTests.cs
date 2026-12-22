@@ -1,6 +1,8 @@
 using ExcelSeqEditor.Core;
 using Xunit;
 using System.IO;
+using System.IO.Compression;
+using System.Xml.Linq;
 
 namespace ExcelSeqEditor.Tests;
 
@@ -49,13 +51,67 @@ public class SequenceTests : IDisposable
         var issues = Validation.Check(plan);
         Assert.True(!issues.Any(i => i.Error), string.Join("\n", issues.Where(i => i.Error).Select(i => i.Description)));
         Assert.Equal(2, issues.Count(i => i.Message.StartsWith("原表")));
-        var original = File.ReadAllBytes(FileName);
-        var backup = book.Save(plan, FileName, false);
-        Assert.Equal(original, File.ReadAllBytes(backup));
+        book.Save(plan, FileName, false);
+        Assert.False(Directory.Exists(Path.Combine(dir, "Backup")));
         var reopened = SequenceBook.Open(FileName);
         Assert.Single(reopened.Notes);
         foreach (var (a, b) in steps.Zip(reopened.Plan.Projects.SelectMany(p => p.Steps))) Assert.Equal(a.Cells, b.Cells);
     }
+    [Fact]
+    public void DeleteMultipleSheetsAndKeepCopyOfDeletedTemplate()
+    {
+        var book = SequenceBook.Open(FileName);
+        var plan = book.Plan;
+        var copy = plan.Projects[0].Clone(true);
+        copy.Main[1] = copy.Main[2] = "保留副本";
+        plan.Projects.Add(copy);
+        string[] removed = [plan.Projects[0].Sheet, plan.Projects[2].Sheet];
+        plan.Projects.RemoveAll(p => removed.Contains(p.Sheet));
+        Assert.True(book.RemovedSheets(plan).SetEquals(removed));
+        var target = Path.Combine(dir, "other.xlsx");
+        File.Copy(FileName, target);
+        book.Save(plan, target);
+        Assert.False(Directory.Exists(Path.Combine(dir, "Backup")));
+        Assert.Equal(20, SequenceBook.Open(FileName).Plan.Projects.Count);
+        var reopened = SequenceBook.Open(target);
+        Assert.Equal(plan.Projects.Select(p => p.Sheet), reopened.Plan.Projects.Select(p => p.Sheet));
+        Assert.True(reopened.HasSheet("Main"));
+        Assert.All(removed, name => Assert.False(reopened.HasSheet(name)));
+        Assert.Equal(copy.Steps.Count, reopened.Plan.Projects.Last().Steps.Count);
+        using var zip = ZipFile.OpenRead(target);
+        XDocument Read(string name)
+        {
+            using var stream = zip.GetEntry(name)!.Open();
+            return XDocument.Load(stream);
+        }
+        var sheets = Read("xl/workbook.xml").Descendants().Where(e => e.Name.LocalName == "sheet").ToArray();
+        Assert.Equal(20, sheets.Length);
+        var rels = Read("xl/_rels/workbook.xml.rels").Root!.Elements()
+            .Where(e => ((string)e.Attribute("Type")!).EndsWith("/worksheet")).ToList();
+        Assert.Equal(sheets.Length, rels.Count);
+        Assert.Equal(sheets.Length, zip.Entries.Count(e => e.FullName.StartsWith("xl/worksheets/sheet") && e.FullName.EndsWith(".xml")));
+        Assert.Equal(sheets.Length, Read("[Content_Types].xml").Root!.Elements()
+            .Count(e => ((string?)e.Attribute("PartName"))?.StartsWith("/xl/worksheets/sheet") == true));
+        var props = Read("docProps/app.xml").Descendants().Single(e => e.Name.LocalName == "TitlesOfParts");
+        Assert.Equal(sheets.Select(s => (string)s.Attribute("name")!), props.Descendants().Where(e => e.Name.LocalName == "lpstr").Select(e => e.Value));
+    }
+
+    [Fact]
+    public void ProtectLastSheetAndRejectExternalChangesWithoutBackups()
+    {
+        var book = SequenceBook.Open(FileName);
+        var original = File.ReadAllBytes(FileName);
+        Assert.Throws<InvalidDataException>(() => book.Save(new Plan(), FileName));
+        Assert.Equal(original, File.ReadAllBytes(FileName));
+        book.Plan.Projects.RemoveRange(1, 19);
+        book.Save(book.Plan, FileName);
+        Assert.Single(SequenceBook.Open(FileName).Plan.Projects);
+        var saved = File.ReadAllBytes(FileName);
+        Assert.Throws<IOException>(() => book.Save(book.Plan, FileName));
+        Assert.Equal(saved, File.ReadAllBytes(FileName));
+        Assert.Single(Directory.GetFileSystemEntries(dir));
+    }
+
     [Fact]
     public void MoveAndCalculate()
     {

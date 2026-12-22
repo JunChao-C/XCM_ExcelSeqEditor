@@ -15,7 +15,7 @@ public static class Validation
         ["LTGT"] = "< >", ["LEGE"] = "<= >=", ["LEGT"] = "<= >", ["LTGE"] = "< >="
     };
 
-    public static List<Issue> Check(Plan plan, MethodCatalog? catalog = null)
+    public static List<Issue> Check(Plan plan, MethodCatalog? catalog = null, RelayMap? relays = null)
     {
         catalog ??= MethodCatalog.Default;
         plan.Refresh();
@@ -31,6 +31,7 @@ public static class Validation
             foreach (var s in p.Steps)
             {
                 s.Status = "";
+                s.RelaySummary = null;
                 void Add(string message, bool error = true)
                 {
                     if (error || s.Status == "") s.Status = error ? "错误" : "提醒";
@@ -52,6 +53,21 @@ public static class Validation
                         bool legacy = s.Method == "DOWrite" && message.StartsWith("CH 有") &&
                             s.Original is { } raw && raw[1] == s.Method && raw[7] == s.Input && raw[3] == c[3];
                         Add(legacy ? "原表保留，请核对。" + message : message, !legacy);
+                    }
+                }
+                if (s.Method == "DOWrite" && RelayWrite.Decode(s.Input) is { } write)
+                {
+                    if (write.Outputs.DistinctBy(o => o.Channel).Count() != write.Outputs.Count)
+                        Add("DOWrite 步骤内存在重复通道", s.Original?[7] != s.Input);
+                    if (relays is { Pins.Count: > 0 })
+                    {
+                        s.RelaySummary = write.Summary(relays);
+                        foreach (var output in write.Outputs)
+                        {
+                            var pin = relays.Find(write.Module, output.Channel);
+                            if (pin?.Available != true)
+                                Add($"{write.Module} CH{output.Channel}：{pin?.State ?? "未定义"}，请核对继电器工站配置。", false);
+                        }
                     }
                 }
                 foreach (int col in new[] { 13, 11, 12 })

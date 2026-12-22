@@ -107,7 +107,13 @@ public partial class MainWindow
         bool known = catalog.ByName.TryGetValue(s.Method, out var definition);
         var parts = definition?.Decode(Methods.Output(s));
         bool raw = editingRaw || parts == null;
-        if (!raw && definition != null && parts != null)
+        if (!raw && s.Method == "DOWrite" && relays.Pins.Count > 0 &&
+            definition?.Separator == "|" && RelayWrite.Decode(s.Input) is { } write &&
+            write.Outputs.DistinctBy(o => o.Channel).Count() == write.Outputs.Count)
+        {
+            BuildRelayEditor(s, definition, write, ChangeRaw);
+        }
+        else if (!raw && definition != null && parts != null)
         {
             if (definition.Format == "None")
                 Parameters.Children.Add(new TextBlock { Text = s.Method == "NumTest" ? "参数留空，在“限值与测量”中填写 MeasVal。" : "此方法无需输入参数。", TextWrapping = TextWrapping.Wrap, Foreground = muted });

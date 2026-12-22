@@ -45,6 +45,9 @@ public sealed class Step
     public string Method => Cells[1];
     public string Name => Cells[2];
     public string Input => Cells[7];
+    public string? RelaySummary { get; internal set; }
+    public string ParameterDisplay => RelaySummary ?? Input;
+    public string ParameterHint => RelaySummary == null ? Input : RelaySummary + "\n" + Input;
     public int Position => Row - 1;
     public bool Enabled => Cells[3] == "1";
     public string Status { get; set; } = "";
