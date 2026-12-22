@@ -14,7 +14,7 @@ namespace ExcelSeqEditor;
 public partial class MainWindow
 {
     const string MethodFormat = "ExcelSeqEditor.Method";
-    sealed record PaletteItem(string Name, string Group, string Glyph, string Color, string Hint);
+    sealed record PaletteItem(string Name, string Category, string Hint);
     ListCollectionView? methodView;
     Point press;
     string? pressedMethod;
@@ -25,24 +25,12 @@ public partial class MainWindow
     {
         var items = new List<PaletteItem>();
         foreach (var m in catalog.ByName.Values)
-        {
-            var (glyph, color) = m.Category switch
-            {
-                "通用" => ("\uE7C3", "#246A9D"),
-                "数字与模拟 I/O" => ("\uE9D9", "#127B62"),
-                "CAN" => ("\uE968", "#166DB0"),
-                "UDS" => ("\uE90F", "#7159A4"),
-                "LIN" => ("\uE8AB", "#AF620E"),
-                "仪器" => ("\uE9D2", "#147C8B"),
-                _ => ("\uE943", "#516779")
-            };
-            items.Add(new(m.Name, m.Category, glyph, color, (m.Description + "\n" + m.Example()).Trim()));
-        }
+            items.Add(new(m.Name, m.Category, (m.Description + "\n" + m.Example()).Trim()));
         foreach (var name in Plan.Projects.SelectMany(p => p.Steps).Select(s => s.Method)
             .Where(t => !string.IsNullOrWhiteSpace(t) && !catalog.ByName.ContainsKey(t)).Distinct().Order())
-            items.Add(new(name, "未定义（原文）", "\uE943", "#516779", "序列中存在此步骤，可在 Method 管理中添加定义"));
+            items.Add(new(name, "未定义（原文）", "序列中存在此步骤，可在 Method 管理中添加定义"));
         methodView = new ListCollectionView(items);
-        methodView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(PaletteItem.Group)));
+        methodView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(PaletteItem.Category)));
         Palette.ItemsSource = methodView;
         ApplyFilter();
     }
@@ -51,7 +39,7 @@ public partial class MainWindow
         if (methodView == null) return;
         string query = FilterMethods.Text.Trim();
         methodView.Filter = value => value is PaletteItem item &&
-            (item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Group.Contains(query, StringComparison.OrdinalIgnoreCase));
+            (item.Name.Contains(query, StringComparison.OrdinalIgnoreCase) || item.Category.Contains(query, StringComparison.OrdinalIgnoreCase));
         Palette.SelectedIndex = query.Length > 0 && methodView.Count > 0 ? 0 : -1;
         if (Palette.SelectedItem != null) Palette.ScrollIntoView(Palette.SelectedItem);
     }

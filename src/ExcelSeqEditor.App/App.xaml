@@ -1,7 +1,39 @@
-<Application x:Class="ExcelSeqEditor.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" StartupUri="MainWindow.xaml">
+<Application x:Class="ExcelSeqEditor.App" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ExcelSeqEditor" StartupUri="MainWindow.xaml">
 <Application.Resources>
 <SolidColorBrush x:Key="Ink" Color="#142D42"/>
 <SolidColorBrush x:Key="Accent" Color="#00796E"/>
+<local:MethodIconConverter x:Key="ResolveMethodIcon"/>
+<Style x:Key="MethodLabel" TargetType="ContentControl">
+ <Setter Property="Focusable" Value="False"/>
+ <Setter Property="VerticalAlignment" Value="Center"/>
+ <Setter Property="Content" Value="{Binding Name}"/>
+ <Setter Property="Tag">
+  <Setter.Value>
+   <MultiBinding Converter="{StaticResource ResolveMethodIcon}" Mode="OneWay">
+    <Binding Path="Name"/>
+    <Binding Path="Category"/>
+   </MultiBinding>
+  </Setter.Value>
+ </Setter>
+ <Setter Property="Template">
+  <Setter.Value>
+   <ControlTemplate TargetType="ContentControl">
+    <DockPanel Background="Transparent">
+     <Border DataContext="{TemplateBinding Tag}" Background="{Binding Fill}" CornerRadius="4" Width="20" Height="20" Margin="0,0,6,0">
+      <Viewbox Width="16" Height="16"><Canvas Width="20" Height="20">
+       <Path Data="{Binding Path}" Stroke="{Binding Ink}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      </Canvas></Viewbox>
+     </Border>
+     <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                Foreground="{Binding Tag.Ink, RelativeSource={RelativeSource TemplatedParent}}"/>
+    </DockPanel>
+   </ControlTemplate>
+  </Setter.Value>
+ </Setter>
+ <Style.Triggers>
+  <Trigger Property="Content" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+ </Style.Triggers>
+</Style>
 <Style TargetType="Button">
   <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
   <Setter Property="Margin" Value="0,0,6,0"/><Setter Property="Padding" Value="10,6"/>

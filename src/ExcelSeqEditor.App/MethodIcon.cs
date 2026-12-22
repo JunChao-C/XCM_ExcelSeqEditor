@@ -1,4 +1,16 @@
+using System.Globalization;
+using System.Windows.Data;
+
 namespace ExcelSeqEditor;
+
+public sealed class MethodIconConverter : IMultiValueConverter
+{
+    public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+        => MethodIcon.For(values[0] as string ?? "", values[1] as string);
+
+    public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}
 
 internal sealed record MethodIcon(string Path, string Ink, string Fill)
 {
@@ -13,6 +25,9 @@ internal sealed record MethodIcon(string Path, string Ink, string Fill)
     static readonly MethodIcon Stop = new("M18,10 A8,8 0 1 1 2,10 A8,8 0 1 1 18,10 M8,7 V13 M12,7 V13", "#995640", "#F8E6E1");
     static readonly MethodIcon MeasureIcon = new("M2,11 H6 L9,4 L12,16 L15,9 H18", "#136B86", "#D8F0F7");
     static readonly MethodIcon Normal = new("M3,3 H17 V17 H3 Z M6,8 H14 M6,12 H11", "#4C637C", "#E8EFF6");
+    static readonly MethodIcon CanBus = new("M2,10 H18 M5,10 V5 M15,10 V5 M10,10 V15 M3,3 H7 V5 H3 Z M13,3 H17 V5 H13 Z M8,15 H12 V17 H8 Z", "#255EB1", "#E0ECFF");
+    static readonly MethodIcon LinBus = new("M2,14 H6 V6 H11 V14 H15 V6 H18", "#9D590C", "#FFF0CD");
+    static readonly MethodIcon Diagnostic = new("M3,3 H14 V8 M3,3 V16 H8 M6,7 H10 M6,10 H8 M16,12 A3,3 0 1 1 10,12 A3,3 0 1 1 16,12 M15,14 L18,17", "#6749A2", "#EEE7FC");
 
     public static MethodIcon For(string method, string? category) => method switch
     {
@@ -25,6 +40,14 @@ internal sealed record MethodIcon(string Path, string Ink, string Fill)
         "CANReadSig" or "UDSWriteRead" => Receive,
         "CANWriteFrame" or "LINWrite" or "CANModifyWriteSig" => Send,
         "NumTest" or "StrTest" => MeasureIcon,
-        _ => category switch { "仪器" => MeasureIcon, "数字与模拟 I/O" => Switch, _ => Normal }
+        _ => category?.Trim().ToUpperInvariant() switch
+        {
+            "CAN" => CanBus,
+            "LIN" => LinBus,
+            "UDS" => Diagnostic,
+            "仪器" => MeasureIcon,
+            "数字与模拟 I/O" => Switch,
+            _ => Normal
+        }
     };
 }

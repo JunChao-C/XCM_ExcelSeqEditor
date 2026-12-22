@@ -161,11 +161,7 @@
       </ListBox.GroupStyle>
       <ListBox.ItemTemplate>
        <DataTemplate>
-        <Grid Margin="12,2,0,2" Background="Transparent" ToolTip="{Binding Hint}" Cursor="Hand">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-         <TextBlock Text="{Binding Glyph}" Foreground="{Binding Color}" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" FontSize="14"/>
-         <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-        </Grid>
+        <ContentControl Style="{StaticResource MethodLabel}" Margin="12,1,0,1" ToolTip="{Binding Hint}" Cursor="Hand"/>
        </DataTemplate>
       </ListBox.ItemTemplate>
      </ListBox>
@@ -247,21 +243,8 @@
         </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
         <DataGridTemplateColumn Header="Method" Width="155">
          <DataGridTemplateColumn.CellTemplate><DataTemplate>
-          <DockPanel ToolTip="{Binding Method}" VerticalAlignment="Center">
-           <Border DataContext="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGridRow}}"
-                   CornerRadius="4" Width="20" Height="20" Background="{Binding Fill}" Margin="0,0,6,0">
-            <Viewbox Width="16" Height="16"><Canvas Width="20" Height="20">
-             <Path Data="{Binding Path}" Stroke="{Binding Ink}" StrokeThickness="1.9" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-            </Canvas></Viewbox>
-           </Border>
-           <TextBlock Text="{Binding Method}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                      Foreground="{Binding Tag.Ink, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
-           <DockPanel.Style>
-            <Style TargetType="DockPanel"><Style.Triggers>
-             <DataTrigger Binding="{Binding Method}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
-            </Style.Triggers></Style>
-           </DockPanel.Style>
-          </DockPanel>
+          <ContentControl Style="{StaticResource MethodLabel}" Content="{Binding Method}" ToolTip="{Binding Method}"
+                          Tag="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGridRow}}"/>
          </DataTemplate></DataGridTemplateColumn.CellTemplate>
         </DataGridTemplateColumn>
         <DataGridTextColumn Header="步骤名称" Width="155" Binding="{Binding Name}"/>

@@ -38,8 +38,8 @@
      <ListBox x:Name="List" SelectionChanged="SelectMethod" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
       <ListBox.ItemTemplate><DataTemplate>
        <StackPanel Margin="4,4">
-        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-        <TextBlock Text="{Binding Category}" TextTrimming="CharacterEllipsis" Foreground="#557286" FontSize="11"/>
+        <ContentControl Style="{StaticResource MethodLabel}" ToolTip="{Binding Name}"/>
+        <TextBlock Text="{Binding Category}" Margin="26,0,0,0" TextTrimming="CharacterEllipsis" Foreground="#557286" FontSize="11"/>
        </StackPanel>
       </DataTemplate></ListBox.ItemTemplate>
      </ListBox>

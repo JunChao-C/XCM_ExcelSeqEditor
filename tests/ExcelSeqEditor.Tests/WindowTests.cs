@@ -86,7 +86,8 @@ public class WindowTests
                     grid.Columns.Select(c => (string)c.Header));
                 Assert.All(grid.Columns, c => Assert.Equal(Visibility.Visible, c.Visibility));
                 var selectedRow = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(4);
-                Assert.IsType<MethodIcon>(selectedRow.Tag);
+                var selectedMethod = ((Step)selectedRow.Item).Method;
+                Assert.Same(DisplayedIcon(palette, selectedMethod), DisplayedIcon(selectedRow, selectedMethod));
                 Assert.Equal("ParameterDisplay", ((System.Windows.Data.Binding)((DataGridTextColumn)grid.Columns[5]).Binding).Path.Path);
                 var bmp = new RenderTargetBitmap(1440, 840, 96, 96, PixelFormats.Pbgra32);
                 bmp.Render(root);
@@ -186,6 +187,10 @@ public class WindowTests
                 form.Arrange(new Rect(0, 0, 1210, 670));
                 form.UpdateLayout();
                 var definitions = (DataGrid)manager.FindName("Fields");
+                var methodList = (ListBox)manager.FindName("List");
+                methodList.ScrollIntoView(methodList.SelectedItem);
+                form.UpdateLayout();
+                var customIcon = DisplayedIcon(methodList, custom.Name);
                 Assert.Equal(4, definitions.Items.Count);
                 Assert.Equal(custom.Example(), ((TextBox)manager.FindName("Preview")).Text);
                 var snapshot = new RenderTargetBitmap(1210, 670, 96, 96, PixelFormats.Pbgra32);
@@ -201,6 +206,11 @@ public class WindowTests
                 window.InsertMethod(custom.Name, 0);
                 root.UpdateLayout();
                 var power = (Step)grid.SelectedItem;
+                filter.Text = custom.Name;
+                root.UpdateLayout();
+                Assert.Same(customIcon, DisplayedIcon(palette, custom.Name));
+                Assert.Same(customIcon, DisplayedIcon(grid, custom.Name));
+                filter.Clear();
                 Assert.Equal(custom.Example(), power.Input);
                 var inputs = (StackPanel)window.FindName("Parameters");
                 Children<TextBox>(inputs).First(t => t.Text == "13.5").Text = "14.1";
@@ -227,6 +237,16 @@ public class WindowTests
         Assert.Null(failure);
     }
 
+    static MethodIcon DisplayedIcon(DependencyObject root, string name)
+    {
+        var label = Children<ContentControl>(root).First(c => c.Content as string == name && c.Tag is MethodIcon);
+        var icon = Assert.IsType<MethodIcon>(label.Tag);
+        var path = Assert.Single(Children<System.Windows.Shapes.Path>(label));
+        Assert.NotNull(path.Data);
+        Assert.Equal((Color)ColorConverter.ConvertFromString(icon.Ink), Assert.IsType<SolidColorBrush>(path.Stroke).Color);
+        return icon;
+    }
+
     [Fact]
     public void MethodIconsDistinguishActionsAndSupportCustomMethods()
     {
@@ -235,6 +255,9 @@ public class WindowTests
         Assert.NotEqual(read.Path, send.Path);
         Assert.NotEqual(read.Ink, send.Ink);
         Assert.NotEmpty(MethodIcon.For("NewMethod", "自定义").Path);
+        Assert.Same(MethodIcon.For("CANModifySig", "CAN"), MethodIcon.For("NewAction", "can"));
+        Assert.NotEqual(MethodIcon.For("NewAction", "CAN"), MethodIcon.For("NewAction", "LIN"));
+        Assert.Same(MethodIcon.For("NewAction", "数字与模拟 I/O"), MethodIcon.For("DOWrite", null));
     }
 
     static void CheckWorksheetMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)
