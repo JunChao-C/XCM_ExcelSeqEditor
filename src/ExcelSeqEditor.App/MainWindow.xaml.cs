@@ -164,17 +164,22 @@ public partial class MainWindow : Window
     }
     List<Issue> Check()
     {
-        debounce.Stop();
         if (book == null) return [];
-        var issues = Core.Validation.Check(Plan, catalog, relays);
+        var issues = ValidatePlan();
         binding = true;
         Steps.Items.Refresh();
         binding = false;
+        UpdateLimitPreview();
+        return issues;
+    }
+    List<Issue> ValidatePlan()
+    {
+        debounce.Stop();
+        var issues = Core.Validation.Check(Plan, catalog, relays);
         UpdateSheetTitle();
         int errors = issues.Count(i => i.Error);
         Issues.ItemsSource = issues.OrderByDescending(i => i.Error).ToList();
         IssueTitle.Text = $"校验  ·  {errors} 错误 / {issues.Count - errors} 提醒";
-        UpdateLimitPreview();
         return issues;
     }
     void SetMethodIcon(object sender, DataGridRowEventArgs e)
@@ -222,12 +227,13 @@ public partial class MainWindow : Window
         project = current;
         binding = true;
         Steps.ItemsSource = null;
+        // Validation updates Position and relative formulas before WPF can bind the rows.
+        ValidatePlan();
         Steps.ItemsSource = current.Steps;
         Steps.SelectedIndex = current.Steps.Count == 0 ? -1 : Math.Clamp(index, 0, current.Steps.Count - 1);
         step = Steps.SelectedItem as Step;
         stepList.Select(current, Steps.SelectedIndex);
         binding = false;
-        Check();
         if (step != null) Steps.ScrollIntoView(step);
         ShowEditor();
     }

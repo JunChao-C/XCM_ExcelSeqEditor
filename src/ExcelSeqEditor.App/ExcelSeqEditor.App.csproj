@@ -4,6 +4,10 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <AssemblyName>ExcelSeqEditor</AssemblyName>
+    <ApplicationIcon>Assets/ExcelSeqEditor.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/ExcelSeqEditor.ico"/>
+  </ItemGroup>
   <ItemGroup><ProjectReference Include="../ExcelSeqEditor.Core/ExcelSeqEditor.Core.csproj"/></ItemGroup>
 </Project>

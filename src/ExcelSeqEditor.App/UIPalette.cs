@@ -14,10 +14,13 @@ namespace ExcelSeqEditor;
 public partial class MainWindow
 {
     const string MethodFormat = "ExcelSeqEditor.Method";
+    const string StepFormat = "ExcelSeqEditor.Step";
     sealed record PaletteItem(string Name, string Category, string Hint);
     ListCollectionView? methodView;
     Point press;
     string? pressedMethod;
+    Step? pressedStep, movingStep;
+    Point stepPress;
     DropLine? marker;
     long lastScroll;
 
@@ -79,6 +82,47 @@ public partial class MainWindow
         finally { HideMarker(); }
     }
 
+    internal static Step? DragSource(DependencyObject? element)
+    {
+        while (element is Visual)
+        {
+            if (element is ButtonBase or ScrollBar or DataGridColumnHeader) return null;
+            if (element is DataGridCell cell)
+                return cell.Column.DisplayIndex == 1 ? null : cell.DataContext as Step;
+            element = VisualTreeHelper.GetParent(element);
+        }
+        return null;
+    }
+
+    void StepDown(object sender, MouseButtonEventArgs e)
+    {
+        pressedStep = e.ClickCount == 1 ? DragSource(e.OriginalSource as DependencyObject) : null;
+        stepPress = e.GetPosition(Steps);
+    }
+
+    void StepUp(object sender, MouseButtonEventArgs e) => pressedStep = null;
+
+    void StepMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed) { pressedStep = null; return; }
+        if (pressedStep is not { } source || Steps.Items.Count < 2 || Steps.SelectedItem != source) return;
+        if (Math.Abs(e.GetPosition(Steps).Y - stepPress.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        e.Handled = true;
+        pressedStep = null;
+        if (Steps.IsMouseCaptureWithin) Mouse.Capture(null);
+        movingStep = source;
+        try
+        {
+            var data = new DataObject(StepFormat, source.Id.ToString());
+            DragDrop.DoDragDrop(Steps, data, DragDropEffects.Move);
+        }
+        finally
+        {
+            movingStep = null;
+            HideMarker();
+        }
+    }
+
     internal void InsertMethod(string name, int index)
     {
         if (project == null || methodView == null ||
@@ -97,6 +141,8 @@ public partial class MainWindow
     // The hit test is based on visible row geometry, independent of Excel Index and scrolling.
     internal (int index, double y) InsertionAt(Point point)
     {
+        if (point.Y < Steps.ColumnHeaderHeight || point.Y >= Steps.ActualHeight || point.X < 0 || point.X >= Steps.ActualWidth)
+            return (-1, 0);
         if (Steps.Items.Count == 0) return (0, Steps.ColumnHeaderHeight + 1);
         var presenter = Descendant<DataGridRowsPresenter>(Steps);
         if (presenter == null) return (-1, 0);
@@ -126,9 +172,17 @@ public partial class MainWindow
         }
         return null;
     }
-    void MethodOver(object sender, DragEventArgs e)
+    DragDropEffects DropEffect(IDataObject data)
     {
-        if (!e.Data.GetDataPresent(MethodFormat)) return;
+        if (movingStep != null && data.GetData(StepFormat) is string id && id == movingStep.Id.ToString())
+            return DragDropEffects.Move;
+        return data.GetDataPresent(MethodFormat) ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    void StepsOver(object sender, DragEventArgs e)
+    {
+        var effect = DropEffect(e.Data);
+        if (effect == DragDropEffects.None) return;
         e.Handled = true;
         var point = e.GetPosition(Steps);
         if (Environment.TickCount64 - lastScroll > 140 &&
@@ -140,8 +194,13 @@ public partial class MainWindow
             Steps.UpdateLayout();
         }
         var (index, y) = InsertionAt(point);
-        e.Effects = index < 0 ? DragDropEffects.None : DragDropEffects.Copy;
-        if (index < 0) { HideMarker(); return; }
+        if (index < 0 || effect == DragDropEffects.Move && !stepList.CanMoveTo(movingStep!, index))
+        {
+            e.Effects = DragDropEffects.None;
+            HideMarker();
+            return;
+        }
+        e.Effects = effect;
         if (marker == null && AdornerLayer.GetAdornerLayer(Steps) is AdornerLayer layer)
         {
             marker = new DropLine(Steps);
@@ -149,21 +208,34 @@ public partial class MainWindow
         }
         if (marker != null) { marker.Y = y; marker.InvalidateVisual(); }
     }
-    void MethodLeave(object sender, DragEventArgs e) => HideMarker();
+    void StepsLeave(object sender, DragEventArgs e) => HideMarker();
     void HideMarker()
     {
         if (marker == null) return;
         AdornerLayer.GetAdornerLayer(Steps)?.Remove(marker);
         marker = null;
     }
-    void MethodDrop(object sender, DragEventArgs e)
+    void StepsDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(MethodFormat) is not string name) return;
+        var effect = DropEffect(e.Data);
+        if (effect == DragDropEffects.None) return;
         e.Handled = true;
         HideMarker();
         var (index, _) = InsertionAt(e.GetPosition(Steps));
-        e.Effects = index < 0 ? DragDropEffects.None : DragDropEffects.Copy;
-        if (index >= 0) InsertMethod(name, index);
+        e.Effects = DragDropEffects.None;
+        if (index < 0) return;
+        if (effect == DragDropEffects.Move && movingStep is { } source)
+        {
+            int previous = source.Position;
+            if (!stepList.MoveTo(source, index)) return;
+            e.Effects = DragDropEffects.Move;
+            Status.Text = $"已将“{source.Name}”从第 {previous} 步移动到第 {source.Position} 步，尚未保存。";
+        }
+        else if (e.Data.GetData(MethodFormat) is string name)
+        {
+            InsertMethod(name, index);
+            e.Effects = DragDropEffects.Copy;
+        }
     }
     sealed class DropLine : Adorner
     {

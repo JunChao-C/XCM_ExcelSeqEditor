@@ -57,8 +57,8 @@ internal sealed class StepListViewModel
         });
         Paste = Command(() => sheet != null && copied != null, () => InsertCopy(copied!));
         Duplicate = Command(HasRow, () => InsertCopy(Current!));
-        MoveUp = Command(() => HasRow() && index > 0, () => Move(-1));
-        MoveDown = Command(() => HasRow() && index + 1 < sheet!.Steps.Count, () => Move(1));
+        MoveUp = Command(() => HasRow() && index > 0, () => MoveTo(Current!, index - 1));
+        MoveDown = Command(() => HasRow() && index + 1 < sheet!.Steps.Count, () => MoveTo(Current!, index + 2));
     }
 
     public void Select(Project current, int selectedIndex)
@@ -86,11 +86,23 @@ internal sealed class StepListViewModel
         changed(sheet, at);
     }
 
-    void Move(int delta)
+    // The insertion line is a gap in the original list, before removing the source.
+    public bool CanMoveTo(Step source, int gap)
     {
+        if (sheet == null || gap < 0 || gap > sheet.Steps.Count) return false;
+        int from = sheet.Steps.IndexOf(source);
+        return from >= 0 && gap != from && gap != from + 1;
+    }
+
+    public bool MoveTo(Step source, int gap)
+    {
+        if (!CanMoveTo(source, gap)) return false;
         var steps = sheet!.Steps;
-        int to = index + delta;
-        (steps[index], steps[to]) = (steps[to], steps[index]);
+        int from = steps.IndexOf(source);
+        int to = gap > from ? gap - 1 : gap;
+        steps.RemoveAt(from);
+        steps.Insert(to, source);
         changed(sheet, to);
+        return true;
     }
 }

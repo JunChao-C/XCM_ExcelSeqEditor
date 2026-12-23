@@ -119,8 +119,15 @@ public class SequenceTests : IDisposable
         var p = book.Plan.Projects.Single(x => x.Sheet == "ODLVSigTest");
         var step = p.Steps[10];
         step.Cells[13] = "2.1";
-        p.Steps.RemoveAt(10);
-        p.Steps.Insert(18, step);
+        var model = new StepListViewModel(_ => { }, _ => false, (_, index) =>
+        {
+            Assert.Equal(18, index);
+            book.Plan.Refresh();
+        }, _ => { });
+        model.Select(p, 10);
+        Assert.True(model.MoveTo(step, 19));
+        Assert.Same(step, p.Steps[18]);
+        Assert.Equal("=N20-0.5", step.Cells[11]);
         book.Save(book.Plan, FileName);
         var actual = SequenceBook.Open(FileName).Plan.Projects.Single(x => x.Sheet == p.Sheet).Steps[18];
         Assert.Equal("=N20-0.5", actual.Cells[11]);

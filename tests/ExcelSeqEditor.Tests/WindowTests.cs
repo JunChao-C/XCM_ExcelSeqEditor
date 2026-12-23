@@ -134,8 +134,53 @@ public class WindowTests
                 Assert.Equal(0, window.InsertionAt(top).index);
                 var bottom = firstRow.TranslatePoint(new Point(120, firstRow.ActualHeight - 3), grid);
                 Assert.Equal(1, window.InsertionAt(bottom).index);
+                Assert.Equal(-1, window.InsertionAt(new Point(120, 5)).index);
+                var firstStep = (Step)grid.Items[0];
+                Assert.Same(firstStep, MainWindow.DragSource(grid.Columns[0].GetCellContent(firstRow)));
+                Assert.Same(firstStep, MainWindow.DragSource(grid.Columns[3].GetCellContent(firstRow)));
+                Assert.Null(MainWindow.DragSource(Children<CheckBox>(firstRow).Single()));
+                var model = (StepListViewModel)grid.DataContext;
+                void AssertRowNumbers()
+                {
+                    root.UpdateLayout();
+                    for (int i = 0; i < 6; i++)
+                    {
+                        var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(i);
+                        var number = Assert.IsType<TextBlock>(grid.Columns[0].GetCellContent(row));
+                        Assert.Equal((i + 1).ToString(), number.Text);
+                    }
+                }
+                // WPF can realize the moved rows as soon as selection is restored.
+                void CheckSelection(object sender, SelectionChangedEventArgs e)
+                {
+                    if (grid.SelectedIndex >= 0)
+                        Assert.Equal(Enumerable.Range(1, grid.Items.Count), grid.Items.Cast<Step>().Select(s => s.Position));
+                }
+                grid.SelectionChanged += CheckSelection;
+                var fifthStep = (Step)grid.Items[4];
+                Assert.True(model.MoveTo(fifthStep, 1));
+                Assert.Same(fifthStep, grid.Items[1]);
+                AssertRowNumbers();
+                Assert.True(model.MoveTo(fifthStep, 5));
+                Assert.Same(fifthStep, grid.Items[4]);
+                AssertRowNumbers();
+                model.MoveUp.Execute(null);
+                Assert.Same(fifthStep, grid.Items[3]);
+                AssertRowNumbers();
+                model.MoveDown.Execute(null);
+                Assert.Same(fifthStep, grid.Items[4]);
+                AssertRowNumbers();
+                var thirdStep = (Step)grid.Items[2];
+                Assert.True(model.MoveTo(thirdStep, window.InsertionAt(top).index));
+                Assert.Equal(0, grid.SelectedIndex);
+                Assert.Same(thirdStep, grid.SelectedItem);
+                Assert.True(model.MoveTo(thirdStep, 3));
+                Assert.Equal(2, grid.SelectedIndex);
+                Assert.Same(firstStep, grid.Items[0]);
                 var measured = all.Last().Steps[10];
                 window.InsertMethod("CANReadSig", window.InsertionAt(bottom).index);
+                AssertRowNumbers();
+                grid.SelectionChanged -= CheckSelection;
                 var inserted = (Step)grid.SelectedItem;
                 Assert.Equal(1, grid.SelectedIndex);
                 Assert.Equal("CANReadSig", inserted.Method);
@@ -421,6 +466,28 @@ public class WindowTests
         finally { temp.Delete(true); }
         window.LoadFile(file);
         Assert.False(menu["粘贴"].IsEnabled);
+    }
+
+    [Fact]
+    public void ReorderIgnoresInvalidGapsAndOtherSheets()
+    {
+        var a = new Step();
+        var b = new Step();
+        var c = new Step();
+        var sheet = new Project { Steps = [a, b, c] };
+        var edits = 0;
+        var vm = new StepListViewModel(_ => { }, _ => false, (_, _) => edits++, _ => { });
+        vm.Select(sheet, 1);
+        foreach (int gap in new[] { -1, 1, 2, 4 }) Assert.False(vm.MoveTo(b, gap));
+        Assert.False(vm.MoveTo(new Step(), 1));
+        Assert.Equal(0, edits);
+        Assert.True(vm.MoveTo(b, 3));
+        Assert.Equal(new[] { a, c, b }, sheet.Steps);
+        Assert.True(vm.MoveTo(b, 0));
+        Assert.Equal(new[] { b, a, c }, sheet.Steps);
+        vm.Select(new Project { Steps = [new Step()] }, 0);
+        Assert.False(vm.MoveTo(b, 1));
+        Assert.Equal(2, edits);
     }
 
     [Fact]
