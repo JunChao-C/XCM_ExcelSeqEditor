@@ -270,6 +270,7 @@ public class WindowTests
                 root.UpdateLayout();
                 Children<ComboBox>(inputs).First(t => t.Text == "CAN FD").SelectedItem = "CAN";
                 Assert.DoesNotContain("FDBaudRate", can.Input);
+                CheckInputCounts(window, inputs, root);
                 CheckStepMenu(window, projects, grid, root);
                 CheckWorksheetMenu(window, projects, grid, root);
                 CheckRelayControls(store);
@@ -350,6 +351,51 @@ public class WindowTests
         Assert.Equal(18, projects.Items.Count);
     }
 
+    static void CheckInputCounts(MainWindow window, StackPanel inputs, Grid root)
+    {
+        void HasCount(string text) => Assert.Contains(Children<TextBlock>(inputs), b => b.Text == text);
+        TextBox[] Arrays() => Children<TextBox>(inputs).Where(t => t.ToolTip is string hint && hint.Contains("方括号")).ToArray();
+        TextBox EditRaw()
+        {
+            Children<Button>(inputs).Single(b => Equals(b.Content, "编辑原文")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            root.UpdateLayout();
+            return Children<TextBox>(inputs).Single(t => !t.IsReadOnly);
+        }
+        window.InsertMethod("CANWriteFrame", 0);
+        root.UpdateLayout();
+        var data = Assert.Single(Arrays());
+        HasCount("0 / 8 字节");
+        data.Text = "[a0  11 22 33 44 55 66 FF]";
+        HasCount("8 / 8 字节");
+        data.Text = "AA 11 22 33 44 55 66 FF 0";
+        HasCount("8 / 8 字节  ·  1 项无效");
+        data.Text = "AA 11 22 33 44 55 66 FF 00";
+        HasCount("9 / 8 字节");
+        Children<ComboBox>(inputs).Single(c => Equals(c.SelectedItem, "CAN")).SelectedItem = "CAN FD";
+        HasCount("9 / 64 字节");
+        var raw = EditRaw();
+        raw.Text = "Module=CAN1|MsgType=CAN FD+BRS|ID=11|Data=[00 FF 02]";
+        HasCount("Data 3 / 64 字节");
+        raw.Text = "Module=CAN1|MsgType=CAN|ID=11|Data=[]";
+        HasCount("Data 0 / 8 字节");
+
+        window.InsertMethod("DOWrite", 0);
+        root.UpdateLayout();
+        var fields = Arrays();
+        fields[0].Text = "12  13 14";
+        HasCount("3 路");
+        HasCount("1 个  少 2");
+        fields[1].Text = "0 1 1";
+        HasCount("3 个");
+        fields[0].Clear();
+        HasCount("0 路  少 3");
+        var relayRaw = EditRaw();
+        relayRaw.Text = "Module=DO1|CH=[12 13]|Val=[1]";
+        HasCount("CH 2 路   ·   Val 1 个  少 1");
+        relayRaw.Text = "Module=DO1|CH=[12 13]|Val=[1 0 1";
+        HasCount("CH 2 路  少 1   ·   Val 3 个");
+    }
+
     static void CheckRelayControls(MethodStore methods)
     {
         var store = new RelayStore(Path.Combine(Path.GetDirectoryName(methods.FileName)!, "RelayMap.json"));
@@ -373,12 +419,14 @@ public class WindowTests
         Layout(picker);
         var preview = (TextBlock)picker.FindName("Preview");
         Assert.Contains(write.Encode(), preview.Text);
+        Assert.Contains("2 路（置 1：1，置 0：1）", preview.Text);
         ((TextBox)picker.FindName("Query")).Text = "LED_G";
         Layout(picker);
         var signals = (ListView)picker.FindName("Signals");
         Assert.Single(signals.Items.Cast<object>());
         Children<ComboBox>(signals).First().SelectedItem = "1";
         Assert.Contains("CH=[13 12]|Val=[1 1]", preview.Text);
+        Assert.Contains("2 路（置 1：2，置 0：0）", preview.Text);
         ((ComboBox)picker.FindName("Cards")).SelectedValue = "DO2";
         Layout(picker);
         Assert.Contains("Module=DO2|CH=[]", preview.Text);
@@ -401,6 +449,7 @@ public class WindowTests
         Assert.Contains(Children<TextBlock>(editor), b => b.Text.Contains("LED_G"));
         Children<ComboBox>(editor).First().SelectedItem = "1";
         Assert.Equal("Module=DO1|CH=[13 12]|Val=[1 1]", step.Input);
+        Assert.Contains(Children<TextBlock>(editor), b => b.Text.Contains("2 路（置 1：2，置 0：0）"));
     }
 
     static void CheckStepMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)

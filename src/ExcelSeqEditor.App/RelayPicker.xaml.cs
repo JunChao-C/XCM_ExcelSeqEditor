@@ -83,7 +83,8 @@ public partial class RelayPicker : Window
         }
     }
     string Encode() => new RelayWrite(module, order.Select(p => new RelayOutput(p.Channel, p.Value)).ToList()).Encode();
-    void Update() => Preview.Text = $"已选 {order.Count}  ·  {Encode()}";
+    internal static string CountSummary(int total, int ones) => $"{total} 路（置 1：{ones}，置 0：{total - ones}）";
+    void Update() => Preview.Text = $"已选 {CountSummary(order.Count, order.Count(p => p.Value == "1"))}  ·  {Encode()}";
     void Apply(object sender, RoutedEventArgs e)
     {
         if (order.Count == 0) { MessageBox.Show(this, "请至少选择一个通道。"); return; }

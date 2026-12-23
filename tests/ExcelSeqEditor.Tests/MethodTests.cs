@@ -92,7 +92,14 @@ public class MethodTests : IDisposable
     [Fact]
     public void ReferenceAndExchangeFormats()
     {
-        var examples = MethodExchange.ReadExcel(Path.Combine(AppContext.BaseDirectory, "Method.xlsx"), []);
+        var reference = Path.Combine(AppContext.BaseDirectory, "Method.xlsx");
+        if (!File.Exists(reference))
+        {
+            // A standalone checkout has no private reference workbook.
+            reference = Path.Combine(folder, "reference.xlsx");
+            MethodExchange.Export(MethodCatalog.Default, reference);
+        }
+        var examples = MethodExchange.ReadExcel(reference, []);
         var lib = new MethodCatalog(examples);
         Assert.Equal(26, lib.ByName.Count);
         Assert.Equal("None", lib.ByName["NumTest"].Format);

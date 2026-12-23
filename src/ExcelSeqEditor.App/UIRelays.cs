@@ -25,8 +25,12 @@ public partial class MainWindow
         });
         DockPanel.SetDock(edit, Dock.Right);
         bar.Children.Add(edit);
-        bar.Children.Add(new TextBlock { Text = $"{station}   /   {write.Module}   ·   {write.Outputs.Count} 路",
-            FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var summary = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap };
+        void RefreshSummary() => summary.Text = $"{station}   /   {write.Module}   ·   " +
+            RelayPicker.CountSummary(write.Outputs.Count, write.Outputs.Count(o => o.Value == "1"));
+        RefreshSummary();
+        bar.Children.Add(summary);
         Parameters.Children.Add(bar);
         for (int i = 0; i < write.Outputs.Count; i++)
         {
@@ -39,6 +43,7 @@ public partial class MainWindow
             {
                 if (combo.SelectedItem is not string value || s != step) return;
                 write.Outputs[index] = output with { Value = value };
+                RefreshSummary();
                 update(write.Encode());
             };
             DockPanel.SetDock(combo, Dock.Right);

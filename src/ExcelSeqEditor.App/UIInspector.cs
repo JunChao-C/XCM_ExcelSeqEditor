@@ -13,18 +13,23 @@ public partial class MainWindow
     TextBlock? preview;
     TextBox? rawInput;
     bool editingRaw;
-    void Line(Panel panel, string title, Control input)
+    void Line(Panel panel, string title, Control input, TextBlock? count = null)
     {
         var line = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
         line.Children.Add(new TextBlock { Text = title, Width = 91, TextWrapping = TextWrapping.Wrap, Foreground = muted, VerticalAlignment = VerticalAlignment.Center });
+        if (count != null)
+        {
+            DockPanel.SetDock(count, Dock.Right);
+            line.Children.Add(count);
+        }
         line.Children.Add(input);
         panel.Children.Add(line);
     }
-    TextBox Field(Panel panel, string title, string value, Action<string> update)
+    TextBox Field(Panel panel, string title, string value, Action<string> update, TextBlock? count = null)
     {
         var text = new TextBox { Text = value, IsUndoEnabled = false };
         text.TextChanged += (_, _) => update(text.Text);
-        Line(panel, title, text);
+        Line(panel, title, text, count);
         return text;
     }
     void Choice(string title, string value, string[] choices, Action<string> update)
@@ -33,6 +38,45 @@ public partial class MainWindow
         box.SelectionChanged += (_, _) => { if (box.SelectedItem is string x && x != value) { value = x; update(x); } };
         Line(Parameters, title, box);
     }
+    void ShowCount(TextBlock label, (string Text, bool Warning) count)
+    {
+        label.Text = count.Text;
+        label.Foreground = count.Warning ? Brushes.SaddleBrown : accent;
+    }
+
+    internal static (string Text, bool Warning) ArrayCount(string method, ParameterDefinition parameter,
+        IReadOnlyDictionary<string, string> values)
+    {
+        // Count both sides of a relay pair the same way while a bracket is still being typed.
+        static string[] Items(string text) => Methods.ListItems("[" + text.Trim().Trim('[', ']') + "]");
+        string value = values.GetValueOrDefault(parameter.Key, "").Trim();
+        bool incomplete = value != "" && !(value.StartsWith('[') && value.EndsWith(']'));
+        var items = Items(value);
+        int n = items.Length;
+        if (parameter.Type == "HexArray")
+        {
+            int bytes = items.Count(Methods.IsHexByte);
+            int limit = parameter.Key != "Data" ? 0 : values.GetValueOrDefault("MsgType") switch
+            {
+                "CAN" => 8,
+                "CAN FD" or "CAN FD+BRS" => 64,
+                _ => 0
+            };
+            string count = limit == 0 ? $"{bytes} 字节" : $"{bytes} / {limit} 字节";
+            if (bytes < n) count += $"  ·  {n - bytes} 项无效";
+            return (count, incomplete || bytes < n || limit > 0 && bytes > limit);
+        }
+        if (method == "DOWrite" && parameter.Key is "CH" or "Val")
+        {
+            bool channels = parameter.Key == "CH";
+            int other = Items(values.GetValueOrDefault(channels ? "Val" : "CH", "")).Length;
+            string count = channels ? $"{n} 路" : $"{n} 个";
+            if (n < other) count += $"  少 {other - n}";
+            return (count, incomplete || n != other);
+        }
+        return ($"{n} 项", incomplete);
+    }
+
     void ShowEditor()
     {
         Editor.Children.Clear();
@@ -115,6 +159,12 @@ public partial class MainWindow
         }
         else if (!raw && definition != null && parts != null)
         {
+            var counts = new Dictionary<ParameterDefinition, TextBlock>();
+            void RefreshCounts()
+            {
+                foreach (var (parameter, label) in counts)
+                    ShowCount(label, ArrayCount(s.Method, parameter, parts));
+            }
             if (definition.Format == "None")
                 Parameters.Children.Add(new TextBlock { Text = s.Method == "NumTest" ? "参数留空，在“限值与测量”中填写 MeasVal。" : "此方法无需输入参数。", TextWrapping = TextWrapping.Wrap, Foreground = muted });
             foreach (var p in definition.Parameters.Where(p => p.Visible(parts)))
@@ -133,6 +183,7 @@ public partial class MainWindow
                     }
                     ChangeRaw(definition.Serialize(parts));
                     if (redraw) ShowEditor();
+                    else RefreshCounts();
                 }
                 if (p.Type is "Enum" or "Bool")
                 {
@@ -142,8 +193,11 @@ public partial class MainWindow
                 }
                 else if (p.IsArray)
                 {
+                    var count = new TextBlock { Margin = new Thickness(7, 0, 0, 0), MinWidth = 70,
+                        FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+                    counts.Add(p, count);
                     var text = Field(Parameters, title, current.Trim('[', ']'), v =>
-                        Update(!p.Required && v.Trim() == "" ? "" : "[" + v.Trim().Trim('[', ']') + "]"));
+                        Update(!p.Required && v.Trim() == "" ? "" : "[" + v.Trim().Trim('[', ']') + "]"), count);
                     text.ToolTip = "以空格分隔，自动添加方括号";
                     text.TextWrapping = TextWrapping.Wrap;
                     text.MaxHeight = 115;
@@ -172,6 +226,7 @@ public partial class MainWindow
                     text.ToolTip = $"{p.Type}   {(p.Required ? "必填" : "可选")}  " + (p.Min == "" && p.Max == "" ? "" : $"{p.Min} ~ {p.Max}");
                 }
             }
+            RefreshCounts();
         }
         var toolbar = new DockPanel { Margin = new Thickness(0, 6, 0, 4) };
         if (known)
@@ -200,8 +255,28 @@ public partial class MainWindow
             MaxHeight = 105,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        if (raw) rawInput.TextChanged += (_, _) => Set(7, rawInput.Text);
         Parameters.Children.Add(rawInput);
+        if (raw)
+        {
+            var input = rawInput;
+            input.TextChanged += (_, _) => Set(7, input.Text);
+            if (definition != null && definition.Parameters.Any(p => p.IsArray))
+            {
+                var summary = new TextBlock { Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap };
+                Parameters.Children.Add(summary);
+                void RefreshSummary()
+                {
+                    var values = definition.Decode(input.Text);
+                    if (values == null) { ShowCount(summary, ("参数格式不完整，暂无法统计", true)); return; }
+                    var counts = definition.Parameters.Where(p => p.IsArray && p.Visible(values))
+                        .Select(p => (p.Key, Count: ArrayCount(s.Method, p, values))).ToList();
+                    ShowCount(summary, (string.Join("   ·   ", counts.Select(c => $"{c.Key} {c.Count.Text}")),
+                        counts.Any(c => c.Count.Warning)));
+                }
+                input.TextChanged += (_, _) => RefreshSummary();
+                RefreshSummary();
+            }
+        }
         var comparisons = Core.Validation.Comparisons.ToDictionary(x => x.Key, x => $"{x.Key}  ({x.Value})");
         comparisons.TryAdd(s.Cells[10], s.Cells[10]);
         var comparisonBox = new ComboBox

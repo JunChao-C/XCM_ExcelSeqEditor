@@ -21,6 +21,7 @@ public static class Methods
     }
     public static string[] ListItems(string v) => v.StartsWith('[') && v.EndsWith(']')
         ? v[1..^1].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
+    public static bool IsHexByte(string item) => item.Length == 2 && item.All(char.IsAsciiHexDigit);
 
     public static string? ValueProblem(ParameterDefinition p, string value)
     {
@@ -41,7 +42,7 @@ public static class Methods
             bool valid = items.Length > 0 && p.Type switch
             {
                 "BoolArray" => items.All(x => x is "0" or "1"),
-                "HexArray" => items.All(x => Regex.IsMatch(x, "^[A-Fa-f0-9]{2}$")),
+                "HexArray" => items.All(IsHexByte),
                 _ => items.All(Integer)
             };
             if (!valid) return p.Key + " 需要 " + p.Type + "，请用方括号及空格分隔各项";
