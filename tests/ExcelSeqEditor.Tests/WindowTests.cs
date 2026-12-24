@@ -12,6 +12,18 @@ namespace ExcelSeqEditor.Tests;
 
 public class WindowTests
 {
+    sealed class CtrlKeyboard() : KeyboardDevice(InputManager.Current)
+    {
+        protected override KeyStates GetKeyStatesFromSystem(Key key)
+            => key == Key.LeftCtrl ? KeyStates.Down : KeyStates.None;
+    }
+    sealed class TestSource : PresentationSource
+    {
+        public override Visual RootVisual { get; set; } = null!;
+        public override bool IsDisposed => false;
+        protected override CompositionTarget GetCompositionTargetCore() => null!;
+    }
+
     static IEnumerable<T> Children<T>(DependencyObject root) where T : DependencyObject
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
@@ -39,7 +51,7 @@ public class WindowTests
                 var shortcuts = bar.Children.OfType<ButtonBase>().ToArray();
                 var menuItems = ((Menu)window.FindName("TopMenu")).Items.OfType<MenuItem>()
                     .SelectMany(group => group.Items.OfType<MenuItem>()).ToArray();
-                Assert.Equal(8, shortcuts.Length);
+                Assert.Equal(9, shortcuts.Length);
                 Assert.Equal(menuItems.Length, shortcuts.Length);
                 foreach (var (icon, menuItem) in shortcuts.Zip(menuItems))
                 {
@@ -47,7 +59,7 @@ public class WindowTests
                     Assert.Contains(menuItem.InputGestureText, (string)icon.ToolTip);
                     Assert.Equal(menuItem.IsEnabled, icon.IsEnabled);
                 }
-                Assert.False(shortcuts[1].IsEnabled || shortcuts[2].IsEnabled || shortcuts[7].IsEnabled);
+                Assert.False(shortcuts[1].IsEnabled || shortcuts[2].IsEnabled || shortcuts[7].IsEnabled || shortcuts[8].IsEnabled);
                 var preserve = Assert.IsType<ToggleButton>(shortcuts[3]);
                 preserve.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
                 Assert.True(menuItems[3].IsChecked);
@@ -72,7 +84,7 @@ public class WindowTests
                 var tabs = (TabControl)window.FindName("Settings");
                 Assert.All(shortcuts, icon => Assert.True(icon.IsEnabled));
                 Assert.True(bar.ActualHeight <= 34);
-                shortcuts[7].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                shortcuts[8].RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Assert.Same(window.FindName("ValidationTab"), tabs.SelectedItem);
                 tabs.SelectedIndex = 0;
                 root.UpdateLayout();
@@ -218,11 +230,30 @@ public class WindowTests
                     binding.Command.Execute(null);
                 }
                 Shortcut(Key.Insert);
-                Shortcut(Key.C, ModifierKeys.Control);
+                var keyboard = new CtrlKeyboard();
+                var presentation = new TestSource { RootVisual = root };
+                void PressCtrl(Key key)
+                {
+                    root.UpdateLayout();
+                    grid.ScrollIntoView(grid.SelectedItem);
+                    root.UpdateLayout();
+                    var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(grid.SelectedIndex);
+                    var cell = Children<DataGridCell>(row).First();
+                    var e = new KeyEventArgs(keyboard, presentation, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+                    cell.RaiseEvent(e);
+                    Assert.True(e.Handled);
+                }
+                PressCtrl(Key.C);
                 Assert.Equal(previous + 1, grid.Items.Count);
-                Shortcut(Key.V, ModifierKeys.Control);
+                int copiedAt = grid.SelectedIndex;
+                var original = (Step)grid.SelectedItem;
+                PressCtrl(Key.V);
+                Assert.Equal(copiedAt + 1, grid.SelectedIndex);
+                Assert.NotEqual(original.Id, ((Step)grid.SelectedItem).Id);
+                PressCtrl(Key.V);
+                Assert.Equal(copiedAt + 2, grid.SelectedIndex);
                 Shortcut(Key.Up, ModifierKeys.Alt);
-                Assert.Equal(previous + 2, grid.Items.Count);
+                Assert.Equal(previous + 3, grid.Items.Count);
                 Assert.Equal("Wait", ((Step)grid.SelectedItem).Method);
                 var manager = new MethodManager(store, store.Load(), null);
                 var custom = MethodTests.Power();
@@ -450,6 +481,27 @@ public class WindowTests
         Children<ComboBox>(editor).First().SelectedItem = "1";
         Assert.Equal("Module=DO1|CH=[13 12]|Val=[1 1]", step.Input);
         Assert.Contains(Children<TextBlock>(editor), b => b.Text.Contains("2 路（置 1：2，置 0：0）"));
+        var workbook = ((ListBox)main.FindName("Projects")).Items.Cast<Project>().ToArray();
+        var enabled = workbook.Select(p => p.Enabled).ToArray();
+        var report = new RelayReviewWindow(workbook, [workbook.Single(p => p.Sheet == "CANTest")], map);
+        Layout(report);
+        var results = (DataGrid)report.FindName("Results");
+        var selected = (ListBox)report.FindName("Sheets");
+        var previewReset = (CheckBox)report.FindName("IgnoreAllOff");
+        Assert.Empty(results.Items.Cast<RelayClosure>());
+        Assert.Contains("最后全断", ((TextBlock)report.FindName("Summary")).Text);
+        previewReset.IsChecked = true;
+        Assert.NotEmpty(results.Items.Cast<RelayClosure>());
+        Assert.All(results.Items.Cast<RelayClosure>(), row => Assert.Equal("CANTest", row.Sheet));
+        selected.SelectedItems.Add(workbook.Single(p => p.Enabled));
+        Assert.Equal(2, selected.SelectedItems.Count);
+        ((TextBox)report.FindName("Query")).Text = "LED_R";
+        Assert.Contains(results.Items.Cast<RelayClosure>(), row => row.Description == "红色指示灯");
+        selected.UnselectAll();
+        Assert.Empty(results.Items.Cast<RelayClosure>());
+        selected.SelectAll();
+        Assert.Contains("数量不符", ((TextBlock)report.FindName("Warnings")).Text);
+        Assert.Equal(enabled, workbook.Select(p => p.Enabled));
     }
 
     static void CheckStepMenu(MainWindow window, ListBox projects, DataGrid grid, Grid root)

@@ -6,6 +6,17 @@ namespace ExcelSeqEditor;
 
 public partial class MainWindow
 {
+    void ReviewRelays(object sender, RoutedEventArgs e)
+    {
+        if (book == null) return;
+        var review = new RelayReviewWindow(Plan.Projects, Projects.SelectedItems.Cast<Project>(), relays) { Owner = this };
+        if (review.ShowDialog() == true && review.Target is { } target)
+        {
+            BindProjects(target.Project, target.Position - 1);
+            Settings.SelectedIndex = 0;
+        }
+    }
+
     void BuildRelayEditor(Step s, MethodDefinition method, RelayWrite write, Action<string> update)
     {
         var station = relays.Pins.FirstOrDefault(p => p.Module == write.Module)?.Station ?? "未定义";

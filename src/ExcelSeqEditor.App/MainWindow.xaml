@@ -64,6 +64,7 @@
      <MenuItem Header="工具(_T)" Padding="12,5">
       <MenuItem Header="Method 管理…" Click="ManageMethods"/>
       <MenuItem Header="继电器工站管理…" Click="ManageRelays"/>
+      <MenuItem Header="继电器闭合查询…" Click="ReviewRelays" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}"/>
       <Separator/>
       <MenuItem Header="序列校验" Click="ValidateClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}"/>
      </MenuItem>
@@ -121,6 +122,9 @@
     </Button>
     <Button ToolTip="继电器工站管理" Click="ManageRelays" Foreground="#097B81">
      <Path Data="M2 15H5 M19 15H22 M8 13L17 6 M8 15A2 2 0 1 1 4 15A2 2 0 1 1 8 15Z M20 15A2 2 0 1 1 16 15A2 2 0 1 1 20 15Z"/>
+    </Button>
+    <Button ToolTip="继电器闭合查询" Click="ReviewRelays" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}" Foreground="#097B81">
+     <Path Data="M2 7H5 M9 7H14 M18 7H21 M9 7A2 2 0 1 1 5 7A2 2 0 1 1 9 7 M18 7A2 2 0 1 1 14 7A2 2 0 1 1 18 7 M2 14H7 M2 19H7 M18 16A4 4 0 1 1 10 16A4 4 0 1 1 18 16 M17 19L21 23"/>
     </Button>
     <Separator/>
     <Button ToolTip="序列校验" Click="ValidateClick" IsEnabled="{Binding IsEnabled, ElementName=SaveMenu}" Foreground="#167947">
@@ -213,13 +217,11 @@
      <DockPanel x:Name="StepPanel">
       <Border DockPanel.Dock="Top" Background="#D3EAE8" Padding="10,7"><TextBlock x:Name="SheetTitle" Style="{StaticResource Section}" TextTrimming="CharacterEllipsis"/></Border>
       <DataGrid x:Name="Steps" Background="White" HeadersVisibility="Column" BorderThickness="0" CanUserAddRows="False" IsReadOnly="True" AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False" SelectionMode="Single" HorizontalGridLinesBrush="#EBEFF4" GridLinesVisibility="Horizontal" RowHeight="28" AlternatingRowBackground="#F8FAFC" SelectionChanged="StepSelected" MouseDoubleClick="FocusEditor" FrozenColumnCount="2" LoadingRow="SetMethodIcon"
-                PreviewMouseLeftButtonDown="StepDown" PreviewMouseLeftButtonUp="StepUp" PreviewMouseMove="StepMove"
+                PreviewKeyDown="StepClipboardKey" PreviewMouseLeftButtonDown="StepDown" PreviewMouseLeftButtonUp="StepUp" PreviewMouseMove="StepMove"
                 AllowDrop="True" ColumnHeaderHeight="32" PreviewDragOver="StepsOver" PreviewDragLeave="StepsLeave" PreviewDrop="StepsDrop">
        <DataGrid.InputBindings>
         <KeyBinding Key="Insert" Command="{Binding Add}"/>
         <KeyBinding Key="Delete" Command="{Binding Delete}"/>
-        <KeyBinding Gesture="Ctrl+C" Command="{Binding Copy}"/>
-        <KeyBinding Gesture="Ctrl+V" Command="{Binding Paste}"/>
         <KeyBinding Gesture="Ctrl+D" Command="{Binding Duplicate}"/>
         <KeyBinding Gesture="Alt+Up" Command="{Binding MoveUp}"/>
         <KeyBinding Gesture="Alt+Down" Command="{Binding MoveDown}"/>

@@ -55,7 +55,12 @@ internal sealed class StepListViewModel
             Refresh();
             status($"已复制“{source.Name}”，可切换工作表，选中目标行后按 Ctrl+V 粘贴到下方。");
         });
-        Paste = Command(() => sheet != null && copied != null, () => InsertCopy(copied!));
+        Paste = Command(() => sheet != null && copied != null, () =>
+        {
+            int at = InsertionIndex;
+            InsertCopy(copied!);
+            status($"已粘贴“{copied!.Name}”到 {sheet!.Sheet} 第 {at + 1} 步，尚未保存。");
+        });
         Duplicate = Command(HasRow, () => InsertCopy(Current!));
         MoveUp = Command(() => HasRow() && index > 0, () => MoveTo(Current!, index - 1));
         MoveDown = Command(() => HasRow() && index + 1 < sheet!.Steps.Count, () => MoveTo(Current!, index + 2));

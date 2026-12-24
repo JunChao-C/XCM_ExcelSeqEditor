@@ -1,0 +1,98 @@
+<Window x:Class="ExcelSeqEditor.RelayReviewWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="继电器闭合查询" FontFamily="Microsoft YaHei UI" FontSize="13"
+ Width="1350" Height="750" MinWidth="960" MinHeight="490" Background="#EFF3F6" Foreground="{StaticResource Ink}" WindowStartupLocation="CenterOwner">
+ <DockPanel Margin="12">
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
+   <Button DockPanel.Dock="Right" IsCancel="True" Content="关闭" Margin="0" Padding="18,6"/>
+   <TextBlock Foreground="#486278" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"
+    Text="按 Main 顺序连续执行所选表中的启用步骤，跨表保留状态。只推算指令，不读取硬件。双击定位最后一次置 1 的步骤。"/>
+  </DockPanel>
+  <Border DockPanel.Dock="Left" Width="230" Background="White" BorderBrush="#BCCBD6" BorderThickness="1" Margin="0,0,10,0">
+   <DockPanel>
+    <Border DockPanel.Dock="Top" Background="#DEE8F0" Padding="10,9">
+     <TextBlock x:Name="SelectionTitle" FontWeight="SemiBold" FontSize="14"/>
+    </Border>
+    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
+     <Button Content="全选" Click="Choose" Tag="all" Padding="8,4"/>
+     <Button Content="仅已启用" Click="Choose" Tag="enabled" Padding="8,4"/>
+     <Button Content="清空" Click="Choose" Tag="none" Padding="8,4"/>
+    </StackPanel>
+    <TextBlock DockPanel.Dock="Bottom" Text="勾选仅用于查询，不改变启用状态。" Foreground="#526B80" FontSize="12" Margin="9"/>
+    <ListBox x:Name="Sheets" SelectionMode="Multiple" SelectionChanged="SelectionChanged" BorderThickness="0"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+     <ListBox.ItemTemplate>
+      <DataTemplate>
+       <DockPanel Margin="5,4" ToolTip="{Binding Name}">
+        <CheckBox Focusable="False" IsHitTestVisible="False" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Mode=OneWay}"/>
+        <TextBlock DockPanel.Dock="Right" Foreground="#00796E" FontSize="11" Margin="5,0,0,0" VerticalAlignment="Center">
+         <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+          <DataTrigger Binding="{Binding Enabled}" Value="True"><Setter Property="Text" Value="启用"/></DataTrigger>
+         </Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+        <TextBlock Text="{Binding Sheet}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+       </DockPanel>
+      </DataTemplate>
+     </ListBox.ItemTemplate>
+    </ListBox>
+   </DockPanel>
+  </Border>
+  <Border Background="White" BorderBrush="#BCCBD6" BorderThickness="1">
+   <DockPanel>
+    <DockPanel DockPanel.Dock="Top" Margin="10,9" LastChildFill="False">
+     <TextBlock Text="执行结束后仍闭合的继电器" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <CheckBox x:Name="IgnoreAllOff" Content="模拟移除 DOOFF All" Margin="18,0,0,0" VerticalAlignment="Center"
+               Checked="PreviewChanged" Unchecked="PreviewChanged" ToolTip="仅在本次查询中忽略全卡全断指令，不改动步骤。单卡 DOOFF 和写 0 仍然生效。"/>
+     <TextBox x:Name="Query" DockPanel.Dock="Right" Width="228" TextChanged="FilterChanged" ToolTip="搜索工作表、板卡、通道、信号、说明或步骤"/>
+     <TextBlock DockPanel.Dock="Right" Text="搜索" Margin="8,0" Foreground="#526B80" VerticalAlignment="Center"/>
+    </DockPanel>
+    <Border DockPanel.Dock="Top" Padding="11,8">
+     <Border.Style>
+      <Style TargetType="Border">
+       <Setter Property="Background" Value="#D3EAE8"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding IsChecked, ElementName=IgnoreAllOff}" Value="True">
+         <Setter Property="Background" Value="#FFECC5"/>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </Border.Style>
+     <StackPanel>
+      <TextBlock x:Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap"/>
+      <TextBlock x:Name="ExecutionOrder" Margin="0,4,0,0" FontSize="12" Foreground="#3C5668" TextTrimming="CharacterEllipsis"/>
+     </StackPanel>
+    </Border>
+    <ScrollViewer x:Name="WarningPanel" DockPanel.Dock="Bottom" MaxHeight="96" VerticalScrollBarVisibility="Auto" Background="#FFF4DE">
+     <TextBlock x:Name="Warnings" Foreground="#884708" TextWrapping="Wrap" Margin="10,6"/>
+    </ScrollViewer>
+    <Grid>
+     <DataGrid x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserReorderColumns="False"
+         HeadersVisibility="Column" Background="White" BorderThickness="0" MinRowHeight="30" AlternatingRowBackground="#F6F9FB"
+         HorizontalGridLinesBrush="#E5EDF2" GridLinesVisibility="Horizontal" MouseDoubleClick="Locate" ClipboardCopyMode="IncludeHeader">
+      <DataGrid.Resources>
+       <Style x:Key="Wrap" TargetType="TextBlock">
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Margin" Value="0,3"/>
+       </Style>
+       <Style x:Key="Clip" TargetType="TextBlock">
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+       </Style>
+      </DataGrid.Resources>
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="工站" Binding="{Binding Station}" Width="72" ElementStyle="{StaticResource Clip}"/>
+       <DataGridTextColumn Header="DO 卡" Binding="{Binding Module}" Width="SizeToCells" MinWidth="65" FontWeight="SemiBold"/>
+       <DataGridTextColumn Header="输出通道" Binding="{Binding Address}" SortMemberPath="Channel" Width="SizeToCells" MinWidth="116"/>
+       <DataGridTextColumn Header="信号名称" Binding="{Binding Signal}" Width="*" MinWidth="134" ElementStyle="{StaticResource Wrap}"/>
+       <DataGridTextColumn Header="信号说明" Binding="{Binding Description}" Width="1.4*" MinWidth="172" ElementStyle="{StaticResource Wrap}"/>
+       <DataGridTextColumn Header="最后置 1 工作表" Binding="{Binding Sheet}" Width="145" ElementStyle="{StaticResource Clip}"/>
+       <DataGridTextColumn Header="步骤" Binding="{Binding Position}" Width="60"/>
+       <DataGridTextColumn Header="步骤名称" Binding="{Binding StepName}" Width="145" ElementStyle="{StaticResource Clip}"/>
+       <DataGridTextColumn x:Name="MapColumn" Header="映射提示" Binding="{Binding Mapping}" Width="80" Foreground="#97530D"/>
+       <DataGridTextColumn x:Name="NoteColumn" Header="备注" Binding="{Binding Comment}" Width="125" ElementStyle="{StaticResource Wrap}"/>
+      </DataGrid.Columns>
+     </DataGrid>
+     <TextBlock x:Name="Empty" IsHitTestVisible="False" Foreground="#526B80" FontSize="15" TextWrapping="Wrap" Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Grid>
+   </DockPanel>
+  </Border>
+ </DockPanel>
+</Window>

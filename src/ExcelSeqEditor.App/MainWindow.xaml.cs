@@ -263,6 +263,22 @@ public partial class MainWindow : Window
         p.Main[3] = box.IsChecked == true ? "1" : "0";
         Changed(); Check();
     }
+    // Handle row shortcuts before DataGrid's built-in cell clipboard commands.
+    void StepClipboardKey(object sender, KeyEventArgs e)
+    {
+        if (project == null || e.KeyboardDevice.Modifiers != ModifierKeys.Control || e.Key is not (Key.C or Key.V)) return;
+        e.Handled = true;
+        stepList.Select(project, Steps.SelectedIndex);
+        var command = e.Key == Key.C ? stepList.Copy : stepList.Paste;
+        if (!command.CanExecute(null))
+        {
+            Status.Text = e.Key == Key.C ? "请先选中要复制的步骤。" : "请先在步骤列表中复制一行。";
+            return;
+        }
+        bool restoreFocus = Steps.IsKeyboardFocusWithin;
+        command.Execute(null);
+        if (restoreFocus && !Steps.IsKeyboardFocusWithin) Steps.Focus();
+    }
     void StepSelected(object sender, SelectionChangedEventArgs e)
     {
         if (binding || Steps.SelectedItem == step) return;

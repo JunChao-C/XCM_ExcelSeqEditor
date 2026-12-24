@@ -1,6 +1,6 @@
 # ExcelSeqEditor 维护手册
 
-适用版本：1.0.0，Windows x64，C# 12 / .NET 8 / WPF。操作说明见 [README](../README.md)。下文源码路径均相对于 Git 仓库根目录（本地工作区的 `Software`），运行时路径相对于正在使用的 EXE。
+适用版本：1.1.1，Windows x64，C# 12 / .NET 8 / WPF。操作说明见 [README](../README.md)。下文源码路径均相对于 Git 仓库根目录（本地工作区的 `Software`），运行时路径相对于正在使用的 EXE。
 
 ## 1. 先判断改动属于哪一层
 
@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 新增普通 Method、修改枚举或默认参数 | 工具 → Method 管理 | 只影响该程序目录。已有步骤不会批量改写，TestStand 端仍需实现对应动作 |
 | 新增继电器工站、信号或 DO 卡 | 工具 → 继电器工站管理 | 同时检查 DOWrite 的 Module 枚举，不要用配方目录推断卡号 |
+| 更改多表闭合查询 | Core 的 `RelayReview.cs` 和 App 的 `RelayReviewWindow.xaml(.cs)` | 查询只分析当前内存中的步骤，不能写回配置、步骤或设备 |
 | 更改新用户的初始 Method | `src/ExcelSeqEditor.Core/Defaults.json` | 嵌入为 Methods.json，已有本地配置优先；不要在升级时覆盖现场配置 |
 | 新协议、数组规则、限值计算 | Core 的 `Methods.cs`、`Validation.cs`、`Plan.cs` | 保持显示、保存、回读和 TestStand 解析一致，先写测试 |
 | 修改 Excel 布局或删除工作表行为 | Core 的 `SequenceBook.cs` | 同步改读取、输出、回读比较和样例，禁止只改表头 |
@@ -17,6 +18,7 @@
 
 - `MainWindow.xaml(.cs)`：菜单、打开保存、工作表、选中项、校验和定位。编辑触发约 230 ms 延迟校验，保存前同步校验。切换工作表时先计算位置，再绑定列表，防止拖动后残留旧序号。
 - `UIPalette.cs` 负责插入位置、拖动指示线和边缘滚动；`StepListViewModel.cs` 处理复制、粘贴和移动。`MoveTo(source, gap)` 的 gap 是移除源行**之前**的间隙索引（0 到 Count）；向下移动时目标索引减一。
+- 步骤表格在 `PreviewKeyDown` 中通过 `StepClipboardKey` 先处理 Ctrl+C/V，避免和 DataGrid 自带的单元格剪贴板命令冲突。不要将拦截范围扩大到窗口，否则参数框的文本复制粘贴也会受影响。右键和按键共用相同的命令。复制保留原行号用于移动公式，粘贴生成新 ID，不把源表的 SourceRow 当作目标表模板。
 - `UIInspector.cs` 根据参数定义生成表单、同步原文和实时计数；`UIRelays.cs`、`RelayPicker.xaml.cs` 处理映射后的输出值。修改数组分词时同步检查 `Methods.ListItems`、`IsHexByte` 与 `ArrayCount`。
 - `MethodIcon.cs` 决定 Method 图标；`Assets/ExcelSeqEditor.ico` 同时用于窗口、EXE 和安装包。源文件为同目录 SVG，改完需重新导出多尺寸 ICO，构建不会自动转换。
 
@@ -71,10 +73,28 @@ Index StepType StepName Enable StopOnFail UIDisplay ResultRecord InputParameter 
 
 `RelayWrite.cs` 只解码符合 `Module=DO1|CH=[13 12]|Val=[0 1]` 格式的配对输出。映射只影响显示与选择，写回仍是卡号、通道和状态。切换 DO 卡需重选，取消不会修改原步骤。遇到重复通道或格式不匹配，先检查原文。部分未改动的历史 CH 异常仅提醒，编辑后可能转为错误。
 
+### 跨工作表的最终闭合查询
+
+入口为 `UIRelays.ReviewRelays`。窗口带入主界面当前选中的表，但查询中的勾选与 Main 启用标志相互独立。“仅已启用”只改变选择范围。窗口按 `Plan.Projects` 中的顺序筛选所选表；`RelayReview.Analyze` 按传入顺序遍历，不按勾选先后、文件名或 Excel 的 Index 排序。
+
+用一份以规范卡号和通道为键的字典贯穿所有工作表，初始为空，表示没有已知置 1 的输出。只处理启用的步骤。识别依据是 StepType 和 InputParameter，不是步骤名称。
+
+| 指令 | 对累计状态的影响 |
+| --- | --- |
+| DOWrite，Val 为 1 | 添加或更新对应键，保存最后写入的表和界面步骤号。重复置 1 不重复计数 |
+| DOWrite，Val 为 0 | 只移除对应卡的指定通道，不影响其他通道或同号的其他卡 |
+| DOOFF，输入 DO2 等卡号 | 清除整张卡，模拟移除全断时依然执行 |
+| DOOFF，输入 All | 默认清空所有卡并记录最后全断位置。开启模拟时仅累计跳过次数，不修改原步骤 |
+| 通道重复、CH/Val 不等长或无法解码 | 记录来源及原因；整张受影响卡的既有状态不再可信。卡号也无法识别时清除全部已知状态，随后正常写入可重新建立对应通道状态 |
+
+结果 `SequenceEnd` 按板卡编号和通道号排序。映射缺失、停用或 NC 会提示，但不会隐去已知置 1 的通道。搜索只作用于最终结果。双击通过 Project 和 Position 回到原步骤。查询不读取硬件反馈、不追踪未选表、不模拟 TestStand 分支或提前停止。现场新增能改变输出的 Method 时，单独导入定义不能让分析器理解其行为，须同步扩展解析逻辑与测试。
+
 ### 恢复与排障
 
 | 现象 | 检查与处理 |
 | --- | --- |
+| 继电器查询显示 0 路 | 清除搜索，查看执行顺序、最后全断位置和异常提示。前表曾置 1 不保证最终仍闭合。只在需要预览时勾选模拟移除，不能把“无可确认闭合”当作实物已断开 |
+| Ctrl+V 不插入步骤 | 确认焦点在目标步骤行而非参数输入框。核对状态栏是否出现复制提示、是否已切换到另一工作簿。排查时从单元格触发预览按键事件，不能只验证命令本身 |
 | 启动后 Method 变回默认，或继电器信号消失 | 确认运行的是哪个 EXE，检查它旁边的 `Config/Methods.json` 与 `Config/RelayMap.json`。新目录没有现场映射是正常的 |
 | JSON 解析失败 | 关闭所有实例，另存损坏文件。从 `Config/Backup` 选同类型最近可用文件，恢复到原文件名后重启。首次写入前没有旧版；无备份时可移走错误配置再启动并导入已知良好的导出文件 |
 | 提示配置或原文件被修改 | 先导出草稿或另存当前序列，再重新加载最新文件、核对差异。不要直接覆盖另一个操作员的更改 |
@@ -97,7 +117,7 @@ dotnet build src/ExcelSeqEditor.App/ExcelSeqEditor.App.csproj -c Release --no-re
 运行发布脚本（将示例路径替换为本机 ISCC.exe；已加入 PATH 时可省略 -Iscc）：
 
 ```powershell
-.\installer\build-release.ps1 -Version 1.0.0 -Iscc 'C:\Program Files (x86)\Inno Setup 7\ISCC.exe'
+.\installer\build-release.ps1 -Version 1.1.1 -Iscc 'C:\Program Files (x86)\Inno Setup 7\ISCC.exe'
 ```
 
 脚本先执行 win-x64 自包含单文件发布，再编译 `installer/ExcelSeqEditor.iss`，最后输出两个文件的 SHA-256。WPF 未启用裁剪。自包含 EXE 首次运行会解压本机库，需要用户临时目录可写。发布目录被 Git 忽略，推送源码不会发布二进制文件。
@@ -105,11 +125,12 @@ dotnet build src/ExcelSeqEditor.App/ExcelSeqEditor.App.csproj -c Release --no-re
 | 产物 | 用途 |
 | --- | --- |
 | `publish/portable/ExcelSeqEditor.exe` | 可单独复制的免安装程序。建议复制到新目录再做首次启动测试 |
-| `publish/installer/ExcelSeqEditor-1.0.0-win-x64-Setup.exe` | 按用户安装，包含上述 EXE、README 和维护手册。当前脚本不签名 |
+| `publish/installer/ExcelSeqEditor-1.1.1-win-x64-Setup.exe` | 按用户安装，包含上述 EXE、README 和维护手册。当前脚本不签名 |
 
 ### 发布检查清单
 
 1. 更改版本时统一脚本参数、默认版本及文档中的文件名。保持安装脚本 AppId 不变，才能识别已有安装。不要将安装清单改为递归复制整个目录。
 2. 运行所有测试，检查 `git status` 和 `git diff --check`。只提交代码、必要的测试夹具、文档和脚本，不上传用户配方、实际配置、日志、证书或安装产物。
 3. 在独立可写目录运行免安装版；在测试账户检查安装、开始菜单、桌面快捷方式及卸载。升级前后比对两个配置文件，确认不会覆盖。分发前按现场要求完成签名及校验。
-4. 用副本验证：第 5 步移到第 2 步后序号连续；跨表粘贴后公式引用正确；CAN 及 DOWrite 数量实时变化；删除工作表后另存、重开并核对 Main。最后用 TestStand 在测试环境确认参数字符串和限值读取结果。
+4. 用副本验证：第 5 步移到第 2 步后序号连续；同表 Ctrl+C 后连续两次 Ctrl+V 应增加两行且逐次选中新行；跨表粘贴后公式引用正确；CAN 及 DOWrite 数量实时变化；删除工作表后另存、重开并核对 Main。
+5. 使用仓库的 Baseline 样例副本，勾选 WakeUpTest、UDS、CANTest。按原步骤推算最终为 0 路，最后全断在 CANTest 第 124 步；模拟移除 5 条全断后应为 10 路，包括 WakeUpTest 第 12 步写入的 DO2 / CH3。用 `RelayReviewTests.cs` 检查跨表继承、指定卡清除和异常输入，用 `WindowTests.cs` 检查选择、搜索与定位相关界面。最后在 TestStand 测试环境核对参数字符串和限值读取结果。
